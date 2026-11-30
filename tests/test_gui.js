@@ -1,0 +1,39 @@
+// Prueba la lógica de gui/core.js contra x3lib (Python): round-trip byte a byte e importación .l6t idéntica.
+// Uso: node tests/test_gui.js <carpeta con .x3m/.l6t> [python]
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), cp = require("child_process");
+global.DATA = require("../gui/data.json");
+const C = require("../gui/core.js");
+const dir = process.argv[2], py = process.argv[3] || "python3";
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const all = walk(dir), x3m = all.filter((f) => f.endsWith(".x3m")), l6t = all.filter((f) => f.endsWith(".l6t"));
+let bad = 0;
+const ok = (c, m) => { if (!c) { bad++; console.log("FALLA:", m); } };
+
+for (const f of x3m) {                                   // 1) abrir + guardar = idéntico
+  const raw = fs.readFileSync(f);
+  ok(sha(new C.Bundle(raw).toBytes()) === sha(raw), "round-trip " + f);
+}
+console.log("round-trip:", x3m.length, "bundles");
+
+const base = x3m.find((f) => /\(16\)\.x3m$/.test(f)) || x3m[0];
+let n = 0;
+for (const f of l6t) {                                   // 2) importar .l6t: JS == Python
+  const out = "/tmp/py_imp.x3m";
+  try {
+    cp.execFileSync(py, [path.join(__dirname, "../x3lib/x3lib.py"), "import-l6t", base, f, "3", "B", "1", "-o", out], { stdio: "pipe" });
+  } catch (e) { continue; }                              // si x3lib no lo acepta, se omite
+  const b = new C.Bundle(fs.readFileSync(base)), idx = C.chIndex(3, 1, 1);
+  const t = new C.L6Tone(fs.readFileSync(f)); t.applyTo(b.recs[idx]);
+  C.Tone.setName(b.recs[idx], path.basename(f).replace(/\.l6t$/, "").slice(0, 16));
+  ok(sha(b.toBytes()) === sha(fs.readFileSync(out)), "import " + f); n++;
+}
+console.log("import .l6t:", n, "de", l6t.length);
+
+// 3) ediciones básicas: cambiar una perilla y volver al valor original deja los bytes iguales
+const b = new C.Bundle(fs.readFileSync(base)), orig = b.recs[0].slice();
+const p = C.Blk.params(b.recs[0], 0);
+if (p.length) { const [t, v] = p[0]; C.Blk.setParam(b.recs[0], 0, t, 0.123); C.Blk.setParam(b.recs[0], 0, t, v); ok(b.recs[0].every((x, i) => x === orig[i]), "perilla ida y vuelta"); }
+C.Blk.setOn(b.recs[0], 0, !C.Blk.head(b.recs[0], 0).on); C.Blk.setOn(b.recs[0], 0, !C.Blk.head(b.recs[0], 0).on);
+console.log(bad ? `${bad} FALLAS` : "TODO OK");
+process.exit(bad ? 1 : 0);

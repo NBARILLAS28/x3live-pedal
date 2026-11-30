@@ -6,12 +6,17 @@ Editor propio para la **Line 6 POD X3 Live** (Windows 11 ahora, Mac después). E
 - **Fase 1 (hecha): `x3lib`** — leer, editar y escribir bundles `.x3m` offline (sin USB, sin dependencias). Ver [`x3lib/LEEME.md`](x3lib/LEEME.md).
   Verificado con 19 bundles de GearBox: releer y reescribir da bytes idénticos.
 - **Fase 1b: `.l6t`** — lectura verificada (8/8 presets) e importación a un tone del `.x3m`, validada abriendo el resultado en GearBox con la pedalera conectada.
-- **Pendiente:** interfaz gráfica (cadena de señal, biblioteca), y la Fase 2 (edición en vivo por USB con el protocolo ya decodificado).
+- **Fase 2a (hecha): interfaz gráfica** — `gui/x3live-editor.html`, un solo archivo que se abre con doble clic en Chrome/Edge/Safari (Windows y Mac, sin instalar nada). Biblioteca de 128 canales, cadena de señal con antes/después del amp, perillas con unidades, modelos, importar `.l6t`, deshacer y guardar copia. La lógica (`gui/core.js`) está probada contra `x3lib` (`tests/test_gui.js`).
+- **Pendiente:** edición en vivo por USB con el protocolo ya decodificado (Fase 3).
 
 ## Uso rápido
     python x3lib/x3lib.py list  "POD X3.x3m"
     python x3lib/x3lib.py show  "POD X3.x3m" 1 A
     python tests/test_roundtrip.py "POD X3.x3m"
+
+## Interfaz gráfica
+    python tools/build_gui.py                      # regenera gui/x3live-editor.html
+    node tests/test_gui.js "<carpeta con .x3m/.l6t>"   # JS == Python, byte a byte
 
 ## Seguridad
 - Todo lo que no se edita se conserva byte a byte; al guardar sobre un archivo existente se deja un `.bak` con fecha.

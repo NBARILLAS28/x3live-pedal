@@ -1,0 +1,1046 @@
+{
+ "blocks": [
+  "amp",
+  "cab",
+  "stomp",
+  "mod",
+  "delay",
+  "reverb",
+  "gate",
+  "comp",
+  "eq",
+  "wah",
+  "vol",
+  "fxloop"
+ ],
+ "ampsGtr": {
+  "1": "Line 6 21st Century Clean",
+  "2": "CC-Line 6 Sparkle",
+  "3": "CC-Line 6 Twang",
+  "4": "CC-Line 6 Bayou",
+  "5": "Line 6 JTS-45",
+  "6": "Line 6 Class A",
+  "7": "Line 6 Mood",
+  "8": "Line 6 Spinal Puppet",
+  "9": "MS-Line 6 Throttle",
+  "10": "Line 6 Chemical X",
+  "11": "CC-Line 6 Purge",
+  "12": "Line 6 Insane",
+  "13": "MS-Line 6 Octone",
+  "15": "Line 6 Piezacoustic 2",
+  "16": "2001 Zen Master",
+  "17": "1953 Small Tweed",
+  "18": "1958 Tweed B-Man",
+  "19": "1960 Tiny Tweed",
+  "20": "1964 Blackface 'Lux",
+  "21": "1965 Double Verb",
+  "22": "CC-1996 Mini Double",
+  "23": "CC-1960 Gibtone Expo",
+  "24": "1960 Two-Tone",
+  "25": "1973 Hiway 100",
+  "26": "1965 Plexi 45",
+  "27": "1968 Plexi Lead 100",
+  "28": "CC-1968 Brit Plexi Bass 100",
+  "29": "1968 Plexi Jump Lead",
+  "30": "1968 Plexi Variac'd",
+  "31": "CC-1969 Brit Plexi Lead 200",
+  "32": "1990 Brit J-800",
+  "33": "1996 Brit JM Pre",
+  "34": "1996 Match Chief",
+  "35": "1993 Match D-30",
+  "36": "2001 Treadplate Dual",
+  "37": "MS-2001 Cali Diamond Plate",
+  "38": "1985 Cali Crunch",
+  "39": "1987 Jazz Clean",
+  "40": "CC-1967 Wishbone Silver 12",
+  "41": "1993 Solo 100 Head",
+  "42": "1960s Super O",
+  "43": "CC-1962 Super O Thunder",
+  "44": "1960 Class A-15",
+  "45": "1967 Class A-30 Top Boost",
+  "46": "Tube Instrument Preamp",
+  "47": "MS-2002 Bomber Uber",
+  "48": "CC-2002 Bomber X-TC",
+  "49": "MS-2002 Angel P-Ball",
+  "50": "Line 6 Variax Acoustic",
+  "51": "CC-Line 6 Super Clean",
+  "52": "CC-Line 6 Super Sparkle",
+  "53": "MS-Line 6 Sparkle Clean",
+  "54": "CC-Line 6 Crunch",
+  "55": "MS-Line 6 Smash",
+  "56": "MS-Line 6 Fuzz",
+  "57": "MS-Line 6 Chunk Chunk",
+  "58": "MS-Line 6 Big Bottom",
+  "59": "Line 6 Treadplate",
+  "60": "Line 6 Lunatic",
+  "61": "Line 6 Agro",
+  "62": "MS-2003 Connor 50",
+  "63": "CC-2003 Deity Crunch",
+  "64": "MS-2003 Deity Lead",
+  "65": "MS-2003 Deity's Son",
+  "66": "CC-1963 Blackface Vibro",
+  "67": "CC-1967 Double Show",
+  "68": "CC-1972 Silverface Bass",
+  "69": "MS-1987 Brit Gain Silver J",
+  "70": "MS-1992 Brit Gain J-900 Clean",
+  "71": "MS-1992 Brit Gain J-900 Dist",
+  "72": "MS-2003 Brit Gain J-2000",
+  "73": "MS-2002 Mississippi Criminal",
+  "74": "Citrus D-30",
+  "75": "Line 6 Modern Hi Gain",
+  "76": "Line 6 Boutique #1",
+  "77": "Class A-30 Fawn",
+  "78": "Brit Gain 18",
+  "79": "Brit J-2000 #2"
+ },
+ "ampsBass": {
+  "1": "Line 6 Tube Preamp",
+  "2": "Classic Jazz",
+  "3": "Brit Invader",
+  "4": "Super Thor",
+  "5": "Frankenstein",
+  "6": "Ebony Lux",
+  "7": "Doppleganger",
+  "8": "Sub Dub",
+  "9": "1972 Amp 360",
+  "10": "2003 Jaguar",
+  "11": "1975 Alchemist",
+  "12": "1974 Rock Classic",
+  "13": "1968 Flip Top",
+  "14": "1998 Adam and Eve",
+  "15": "1958 Tweed B-Man",
+  "16": "1967 Silverface Bass",
+  "17": "1964 Double Show",
+  "18": "1989 Eighties",
+  "19": "1973 Hiway 100",
+  "20": "1971 Hiway 200",
+  "21": "1969 British Major",
+  "22": "1968 Brit Bass",
+  "23": "2003 California",
+  "24": "1998 Jazz Tone",
+  "25": "1978 Stadium",
+  "26": "2002 Studio Tone",
+  "27": "1967 Motor City",
+  "28": "1965 Brit Class A100"
+ },
+ "preamps": {
+  "1": "American Classic",
+  "2": "Vintage UK",
+  "3": "Lo-Fi",
+  "4": "Vintage",
+  "5": "Modern",
+  "6": "Console"
+ },
+ "cabsGtr": {
+  "1": "1x6 1960s Super O",
+  "2": "1x8 1960 Tiny Tweed",
+  "3": "1x10 1959 Gibtone",
+  "4": "1x10 1960 G-Brand",
+  "5": "1x12 2001 Line 6",
+  "6": "1x12 1953 Small Tweed",
+  "7": "1x12 1964 Blackface 'Lux",
+  "8": "1x12 1960 Class A-15",
+  "9": "2x2 2001 Mini T",
+  "10": "2x12 2001 Line 6",
+  "11": "2x12 1965 Blackface",
+  "12": "2x12 1996 Match Chief",
+  "13": "2x12 1987 Jazz Clean",
+  "14": "2x12 1967 Class A-30",
+  "15": "4x10 2001 Line 6",
+  "16": "4x10 1958 Tweed B-Man",
+  "17": "4x12 2001 Line 6",
+  "18": "4x12 1967 Green 20s",
+  "19": "4x12 1968 Green 25s",
+  "20": "4x12 1978 Brit Celest T-75s",
+  "21": "4x12 1996 Brit Celest V-30s",
+  "22": "4x12 2001 Treadplate",
+  "24": "1x15 1962 Thunder",
+  "26": "2x12 1967 Wishbone"
+ },
+ "cabsBass": {
+  "1": "1x12 Boutique",
+  "2": "1x12 Motor City",
+  "3": "1x15 Flip Top",
+  "4": "1x15 Jazz Tone",
+  "5": "1x18 Session",
+  "6": "1x18 Amp 360",
+  "7": "1x18 California",
+  "8": "1x18+12 Stadium",
+  "9": "2x10 Modern UK",
+  "10": "2x15 Doubleshow",
+  "11": "2x15 California",
+  "12": "2x15 Class A",
+  "13": "4x10 Line 6",
+  "14": "4x10 Tweed",
+  "15": "4x10 Adam and Eve",
+  "16": "4x10 Silvercone",
+  "17": "4x10 Session",
+  "18": "4x12 Hiway",
+  "19": "4x12 Green 20s",
+  "20": "4x12 Green 25s",
+  "21": "4x15 Big Boy",
+  "22": "8x10 Classic"
+ },
+ "knobGtr": {
+  "1058013184": "Bass",
+  "1058013185": "Mid",
+  "1058013186": "Treble",
+  "1058013187": "Drive",
+  "1058013188": "Presence",
+  "1058013189": "Volume"
+ },
+ "effects": {
+  "512,2": [
+   "Blue Comp",
+   {
+    "1058013185": "Sustain",
+    "1058013186": "Level"
+   }
+  ],
+  "512,3": [
+   "FX-Blue Comp Treb",
+   {
+    "1058013185": "Level",
+    "1058013186": "Sustain"
+   }
+  ],
+  "512,4": [
+   "Red Comp",
+   {
+    "1058013185": "Sustain",
+    "1058013186": "Level"
+   }
+  ],
+  "512,5": [
+   "Vetta Comp",
+   {
+    "1058013185": "Sens",
+    "1058013186": "Level"
+   }
+  ],
+  "512,6": [
+   "FX-Vetta Juice",
+   {
+    "1058013185": "Amount",
+    "1058013186": "Level"
+   }
+  ],
+  "512,7": [
+   "Auto Swell",
+   {
+    "1058013185": "Ramp",
+    "1058013186": "Depth"
+   }
+  ],
+  "512,9": [
+   "Female De-Esser",
+   {
+    "1058013185": "Frequency",
+    "1058013186": "Amount"
+   }
+  ],
+  "512,10": [
+   "Male De-Esser",
+   {
+    "1058013185": "Frequency",
+    "1058013186": "Amount"
+   }
+  ],
+  "517,0": [
+   "Facial Fuzz",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Gain",
+    "1058013187": "Tone"
+   }
+  ],
+  "517,1": [
+   "FX-Tube Drive",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Treble",
+    "1058013187": "Gain",
+    "1058013188": "Bass"
+   }
+  ],
+  "517,2": [
+   "Fuzz Pi",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Gain",
+    "1058013187": "Tone"
+   }
+  ],
+  "517,3": [
+   "Screamer",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Gain",
+    "1058013187": "Tone"
+   }
+  ],
+  "517,4": [
+   "Octave Fuzz",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Gain",
+    "1058013187": "Tone"
+   }
+  ],
+  "517,5": [
+   "Classic Distortion",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Gain",
+    "1058013187": "Tone"
+   }
+  ],
+  "517,6": [
+   "FX-Killer Z",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Contour",
+    "1058013187": "Gain",
+    "1058013188": "Mid",
+    "1058013189": "Midfreq"
+   }
+  ],
+  "517,7": [
+   "FX-Boost+EQ",
+   {
+    "1058013185": "Gain",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1058013188": "Mid",
+    "1058013189": "Midfreq"
+   }
+  ],
+  "517,8": [
+   "Bass Overdrive",
+   {
+    "1058013185": "Bass",
+    "1058013186": "Treble",
+    "1058013187": "Drive",
+    "1058013188": "Gain"
+   }
+  ],
+  "517,9": [
+   "Bronze Master",
+   {
+    "1058013185": "Drive",
+    "1058013186": "Tone",
+    "1058013188": "Blend"
+   }
+  ],
+  "522,0": [
+   "Auto Wah",
+   {
+    "1058013185": "Sensitivity",
+    "1058013186": "Q"
+   }
+  ],
+  "522,7": [
+   "FX-Saturn 5 Ring Mod",
+   {
+    "1058013185": "Wave",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,8": [
+   "FX-Double Bass",
+   {
+    "1058013185": "-1 Oct",
+    "1058013186": "-2 Oct",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,10": [
+   "FX-Dingo Tron",
+   {
+    "1058013186": "Sens",
+    "1058013187": "Q"
+   }
+  ],
+  "522,11": [
+   "FX-Clean Sweep",
+   {
+    "1058013185": "Decay",
+    "1058013186": "Sens",
+    "1058013187": "Q"
+   }
+  ],
+  "522,12": [
+   "FX-Seismik Synth",
+   {
+    "1058013185": "Wave",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,13": [
+   "Sub Octaves",
+   {
+    "1058013185": "-1 Oct",
+    "1058013186": "-2 Oct",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,14": [
+   "Bender",
+   {
+    "1058013185": "Position",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,1": [
+   "FX-Synth Lead",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,2": [
+   "FX-Synth String",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,3": [
+   "FX-Synth Analog",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,4": [
+   "FX-Synth FX",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,5": [
+   "FX-Buzz Wave",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,6": [
+   "FX-Rez Synth",
+   {
+    "1058013185": "Wave",
+    "1058013186": "Filter",
+    "1058013187": "Decay",
+    "1058013188": "Mix"
+   }
+  ],
+  "522,9": [
+   "FX-Synth Harmony",
+   {
+    "1058013185": "Wave",
+    "1058013188": "Mix"
+   }
+  ],
+  "515,4": [
+   "Sine Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,5": [
+   "Analog Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,6": [
+   "Line 6 Flanger",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,7": [
+   "Jet Flanger",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Fdbk",
+    "1058013187": "Manual",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,8": [
+   "Phaser",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,9": [
+   "U-Vibe",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,10": [
+   "Opto Tremolo",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Wave",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,11": [
+   "Bias Tremolo",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Wave",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,12": [
+   "Rotary Drum+Horn",
+   {
+    "1058013184": "Speed",
+    "1058013186": "Tone",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,13": [
+   "Rotary Drum",
+   {
+    "1058013184": "Speed",
+    "1058013186": "Tone",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,14": [
+   "Auto Pan",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Wave",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,17": [
+   "FX-Lumpy Phase",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,18": [
+   "FX-Stereo Square Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Predelay",
+    "1058013187": "Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,19": [
+   "FX-Expo Flange",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Fdbk",
+    "1058013187": "Predelay",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,20": [
+   "FX-Random Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,21": [
+   "FX-Analog Square Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,23": [
+   "FX-POD Purple X",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Fdbk",
+    "1058013186": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,24": [
+   "FX-Random S&H",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Q",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,25": [
+   "FX-Tape Eater",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Fdbk",
+    "1058013186": "Flut",
+    "1058013187": "Dist",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,26": [
+   "FX-Hi Talk",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Q",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,27": [
+   "FX-Sweeper",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Q",
+    "1058013187": "Freq",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,28": [
+   "FX-Warble-Matic",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Q",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,30": [
+   "FX-Stereo Expo Chorus",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Predelay",
+    "1058013187": "Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "515,31": [
+   "FX-Stereo Square Flange",
+   {
+    "1058013184": "Speed",
+    "1058013185": "Depth",
+    "1058013186": "Predelay",
+    "1058013187": "Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,2": [
+   "Analog Delay",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,3": [
+   "Analog Delay w/Mod",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Speed",
+    "1058013187": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,4": [
+   "Tube Echo",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Flutter",
+    "1058013187": "Drive",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,5": [
+   "Multi-Head Delay",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Heads",
+    "1058013187": "Flutter",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,6": [
+   "Sweep Echo",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Speed",
+    "1058013187": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,7": [
+   "Digital Delay",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,8": [
+   "Stereo Delay",
+   {
+    "1058013184": "Time",
+    "1058013185": "Offset",
+    "1058013186": "L Fdbk",
+    "1058013187": "R Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,9": [
+   "Ping Pong",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Offset",
+    "1058013187": "Spread",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,10": [
+   "Reverse Delay",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,11": [
+   "FX-Tape Echo",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Bass",
+    "1058013187": "Treble",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,12": [
+   "FX-Echo Platter",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Heads",
+    "1058013187": "Flutter",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,13": [
+   "FX-Low Rez",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Tone",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,14": [
+   "FX-Phaze Eko",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Speed",
+    "1058013187": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "514,15": [
+   "FX-Bubble Echo",
+   {
+    "1058013184": "Time",
+    "1058013185": "Fdbk",
+    "1058013186": "Speed",
+    "1058013187": "Depth",
+    "1057030145": "Mix"
+   }
+  ],
+  "516,2": [
+   "Lux Spring",
+   {
+    "1058013184": "Dwell",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,3": [
+   "Standard Spring",
+   {
+    "1058013184": "Dwell",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,4": [
+   "King Spring",
+   {
+    "1058013184": "Dwell",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,5": [
+   "Small Room",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,6": [
+   "Tiled Room",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,7": [
+   "Brite Room",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,8": [
+   "Dark Hall",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,9": [
+   "Medium Hall",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,10": [
+   "Large Hall",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,11": [
+   "Rich Chamber",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,12": [
+   "Chamber",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,13": [
+   "Cavernous",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,14": [
+   "Slap Plate",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,15": [
+   "Vintage Plate",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "516,16": [
+   "Large Plate",
+   {
+    "1058013184": "Decay",
+    "1058013185": "Predelay",
+    "1058013186": "Tone",
+    "1057030146": "Mix"
+   }
+  ],
+  "518,0": [
+   "Vetta Wah",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,3": [
+   "Fassel",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,4": [
+   "Weeper",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,5": [
+   "Chrome",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,6": [
+   "Chrome Custom",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,7": [
+   "Throaty",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,8": [
+   "Conductor",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "518,9": [
+   "Colorful",
+   {
+    "1056964609": "Position"
+   }
+  ],
+  "523,0": [
+   "Noise Gate",
+   {
+    "1056964608": "Threshold",
+    "1056964611": "Decay"
+   }
+  ],
+  "523,1": [
+   "Compressor",
+   {
+    "1058013184": "Gain?",
+    "1058013185": "Threshold?"
+   }
+  ],
+  "523,10": [
+   "FX Loop",
+   {
+    "1056964609": "Send?",
+    "1056964610": "Return",
+    "1057030145": "Mix"
+   }
+  ],
+  "524,2": [
+   "4-Band EQ",
+   {
+    "1058013184": "Freq 1",
+    "1058013185": "Gain 1",
+    "1058013186": "Freq 2",
+    "1058013187": "Gain 2",
+    "1058013188": "Freq 3",
+    "1058013189": "Gain 3",
+    "1058013190": "Freq 4",
+    "1058013191": "Gain 4"
+   }
+  ],
+  "519,0": [
+   "Volume Pedal",
+   {
+    "1056964612": "Min Vol",
+    "1056964613": "Max Vol"
+   }
+  ]
+ },
+ "pedalControl": {
+  "0": "Tone 1",
+  "1": "Tone 2",
+  "2": "Both Tones"
+ },
+ "footswitch": {
+  "0": "Compressor",
+  "1": "Amp",
+  "2": "FX Loop",
+  "3": "Reverb"
+ }
+}

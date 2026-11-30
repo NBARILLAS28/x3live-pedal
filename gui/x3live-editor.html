@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X3 Live Editor — editor offline de bundles .x3m</title>
+<style>:root{--bg:#14161a;--panel:#1c1f25;--panel2:#23272f;--line:#323843;--tx:#e6e8ec;--mut:#8b93a1;--acc:#e8b341;--pre:#4f9dde;--amp:#d9534f;--post:#5cb85c;--dirty:#f0ad4e}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:15px;margin:0 8px 0 0;color:var(--acc);letter-spacing:.5px}
+button,select,input{font:inherit;color:var(--tx);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--acc)}button:disabled{opacity:.4;cursor:default}
+button.pri{background:var(--acc);color:#1a1a1a;border-color:var(--acc);font-weight:600}
+#file-info{color:var(--mut);margin-left:auto;font-size:12px}
+main{flex:1;display:flex;min-height:0}
+#lib{width:290px;min-width:220px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+#lib input{margin:8px;width:calc(100% - 16px)}
+#list{flex:1;overflow:auto}
+.bank{position:sticky;top:0;background:var(--panel2);color:var(--mut);font-size:11px;padding:2px 10px;letter-spacing:1px}
+.row{display:flex;gap:8px;padding:4px 10px;cursor:pointer;align-items:center;border-left:3px solid transparent}
+.row:hover{background:var(--panel2)}.row.sel{background:#2d3340;border-left-color:var(--acc)}
+.row .id{color:var(--mut);font-variant-numeric:tabular-nums;width:30px}
+.row .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .t2{color:var(--mut);font-size:11px}
+.row .dot{color:var(--dirty);width:10px}
+#edit{flex:1;overflow:auto;padding:14px 18px}
+.empty{color:var(--mut);padding:40px 10px;text-align:center;line-height:1.7}
+.empty b{color:var(--tx)}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.bar label{color:var(--mut);font-size:12px;display:flex;gap:6px;align-items:center}
+#tname{font-size:18px;font-weight:600;width:210px}
+.tabs button.on{background:var(--acc);color:#1a1a1a;border-color:var(--acc)}
+.chain{display:flex;gap:0;flex-wrap:wrap;margin:14px 0}
+.seg{border:1px solid var(--line);border-radius:8px;padding:6px 8px 8px;margin:0 6px 8px 0;background:var(--panel)}
+.seg h4{margin:0 0 6px;font-size:10px;letter-spacing:1.5px;color:var(--mut)}
+.seg.pre h4{color:var(--pre)}.seg.amp h4{color:var(--amp)}.seg.post h4{color:var(--post)}
+.cards{display:flex;gap:6px;flex-wrap:wrap}
+.card{width:128px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:var(--panel2);cursor:pointer;border-top:3px solid var(--line);position:relative}
+.seg.pre .card{border-top-color:var(--pre)}.seg.amp .card{border-top-color:var(--amp)}.seg.post .card{border-top-color:var(--post)}
+.card.sel{outline:2px solid var(--acc)}
+.card.off{opacity:.45}
+.card .k{font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;display:flex;justify-content:space-between}
+.card .m{font-size:12px;line-height:1.25;min-height:30px;margin-top:2px;word-break:break-word}
+.pw{width:12px;height:12px;border-radius:50%;background:#444;border:1px solid #666;display:inline-block}
+.card:not(.off) .pw{background:var(--post);border-color:var(--post)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.panel h3{margin:0 0 8px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 22px;margin-top:10px}
+.knob{display:grid;grid-template-columns:96px 1fr 62px;gap:8px;align-items:center}
+.knob span:first-child{color:var(--mut);font-size:12px}
+.knob .v{text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+input[type=range]{width:100%;padding:0;accent-color:var(--acc);background:none;border:none}
+select.model{min-width:260px;max-width:100%}
+.note{color:var(--mut);font-size:12px;margin-top:8px}
+.warn{color:var(--dirty)}
+.row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#dlg{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9}
+#dlg .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;max-width:560px;max-height:80vh;overflow:auto}
+#dlg pre{white-space:pre-wrap;font-size:12px;color:var(--mut)}
+#drop{outline:3px dashed var(--acc);outline-offset:-8px}
+@media(max-width:760px){main{flex-direction:column}#lib{width:100%;height:200px;border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>X3 LIVE EDITOR</h1>
+  <button id="b-open" class="pri">Abrir .x3m</button>
+  <button id="b-save" disabled>Guardar copia .x3m</button>
+  <button id="b-l6t" disabled>Importar .l6t al tone</button>
+  <button id="b-undo" disabled>Deshacer</button>
+  <button id="b-revert" disabled>Revertir tone</button>
+  <span id="file-info">Sin archivo</span>
+  <input type="file" id="f-x3m" accept=".x3m" hidden>
+  <input type="file" id="f-l6t" accept=".l6t" hidden>
+</header>
+<main>
+  <aside id="lib">
+    <input id="q" type="search" placeholder="Buscar tone…" disabled>
+    <div id="list"></div>
+  </aside>
+  <section id="edit"></section>
+</main>
+<div id="dlg"><div class="box"></div></div>
+<script>
+const DATA = {"blocks": ["amp", "cab", "stomp", "mod", "delay", "reverb", "gate", "comp", "eq", "wah", "vol", "fxloop"], "ampsGtr": {"1": "Line 6 21st Century Clean", "2": "CC-Line 6 Sparkle", "3": "CC-Line 6 Twang", "4": "CC-Line 6 Bayou", "5": "Line 6 JTS-45", "6": "Line 6 Class A", "7": "Line 6 Mood", "8": "Line 6 Spinal Puppet", "9": "MS-Line 6 Throttle", "10": "Line 6 Chemical X", "11": "CC-Line 6 Purge", "12": "Line 6 Insane", "13": "MS-Line 6 Octone", "15": "Line 6 Piezacoustic 2", "16": "2001 Zen Master", "17": "1953 Small Tweed", "18": "1958 Tweed B-Man", "19": "1960 Tiny Tweed", "20": "1964 Blackface 'Lux", "21": "1965 Double Verb", "22": "CC-1996 Mini Double", "23": "CC-1960 Gibtone Expo", "24": "1960 Two-Tone", "25": "1973 Hiway 100", "26": "1965 Plexi 45", "27": "1968 Plexi Lead 100", "28": "CC-1968 Brit Plexi Bass 100", "29": "1968 Plexi Jump Lead", "30": "1968 Plexi Variac'd", "31": "CC-1969 Brit Plexi Lead 200", "32": "1990 Brit J-800", "33": "1996 Brit JM Pre", "34": "1996 Match Chief", "35": "1993 Match D-30", "36": "2001 Treadplate Dual", "37": "MS-2001 Cali Diamond Plate", "38": "1985 Cali Crunch", "39": "1987 Jazz Clean", "40": "CC-1967 Wishbone Silver 12", "41": "1993 Solo 100 Head", "42": "1960s Super O", "43": "CC-1962 Super O Thunder", "44": "1960 Class A-15", "45": "1967 Class A-30 Top Boost", "46": "Tube Instrument Preamp", "47": "MS-2002 Bomber Uber", "48": "CC-2002 Bomber X-TC", "49": "MS-2002 Angel P-Ball", "50": "Line 6 Variax Acoustic", "51": "CC-Line 6 Super Clean", "52": "CC-Line 6 Super Sparkle", "53": "MS-Line 6 Sparkle Clean", "54": "CC-Line 6 Crunch", "55": "MS-Line 6 Smash", "56": "MS-Line 6 Fuzz", "57": "MS-Line 6 Chunk Chunk", "58": "MS-Line 6 Big Bottom", "59": "Line 6 Treadplate", "60": "Line 6 Lunatic", "61": "Line 6 Agro", "62": "MS-2003 Connor 50", "63": "CC-2003 Deity Crunch", "64": "MS-2003 Deity Lead", "65": "MS-2003 Deity's Son", "66": "CC-1963 Blackface Vibro", "67": "CC-1967 Double Show", "68": "CC-1972 Silverface Bass", "69": "MS-1987 Brit Gain Silver J", "70": "MS-1992 Brit Gain J-900 Clean", "71": "MS-1992 Brit Gain J-900 Dist", "72": "MS-2003 Brit Gain J-2000", "73": "MS-2002 Mississippi Criminal", "74": "Citrus D-30", "75": "Line 6 Modern Hi Gain", "76": "Line 6 Boutique #1", "77": "Class A-30 Fawn", "78": "Brit Gain 18", "79": "Brit J-2000 #2"}, "ampsBass": {"1": "Line 6 Tube Preamp", "2": "Classic Jazz", "3": "Brit Invader", "4": "Super Thor", "5": "Frankenstein", "6": "Ebony Lux", "7": "Doppleganger", "8": "Sub Dub", "9": "1972 Amp 360", "10": "2003 Jaguar", "11": "1975 Alchemist", "12": "1974 Rock Classic", "13": "1968 Flip Top", "14": "1998 Adam and Eve", "15": "1958 Tweed B-Man", "16": "1967 Silverface Bass", "17": "1964 Double Show", "18": "1989 Eighties", "19": "1973 Hiway 100", "20": "1971 Hiway 200", "21": "1969 British Major", "22": "1968 Brit Bass", "23": "2003 California", "24": "1998 Jazz Tone", "25": "1978 Stadium", "26": "2002 Studio Tone", "27": "1967 Motor City", "28": "1965 Brit Class A100"}, "preamps": {"1": "American Classic", "2": "Vintage UK", "3": "Lo-Fi", "4": "Vintage", "5": "Modern", "6": "Console"}, "cabsGtr": {"1": "1x6 1960s Super O", "2": "1x8 1960 Tiny Tweed", "3": "1x10 1959 Gibtone", "4": "1x10 1960 G-Brand", "5": "1x12 2001 Line 6", "6": "1x12 1953 Small Tweed", "7": "1x12 1964 Blackface 'Lux", "8": "1x12 1960 Class A-15", "9": "2x2 2001 Mini T", "10": "2x12 2001 Line 6", "11": "2x12 1965 Blackface", "12": "2x12 1996 Match Chief", "13": "2x12 1987 Jazz Clean", "14": "2x12 1967 Class A-30", "15": "4x10 2001 Line 6", "16": "4x10 1958 Tweed B-Man", "17": "4x12 2001 Line 6", "18": "4x12 1967 Green 20s", "19": "4x12 1968 Green 25s", "20": "4x12 1978 Brit Celest T-75s", "21": "4x12 1996 Brit Celest V-30s", "22": "4x12 2001 Treadplate", "24": "1x15 1962 Thunder", "26": "2x12 1967 Wishbone"}, "cabsBass": {"1": "1x12 Boutique", "2": "1x12 Motor City", "3": "1x15 Flip Top", "4": "1x15 Jazz Tone", "5": "1x18 Session", "6": "1x18 Amp 360", "7": "1x18 California", "8": "1x18+12 Stadium", "9": "2x10 Modern UK", "10": "2x15 Doubleshow", "11": "2x15 California", "12": "2x15 Class A", "13": "4x10 Line 6", "14": "4x10 Tweed", "15": "4x10 Adam and Eve", "16": "4x10 Silvercone", "17": "4x10 Session", "18": "4x12 Hiway", "19": "4x12 Green 20s", "20": "4x12 Green 25s", "21": "4x15 Big Boy", "22": "8x10 Classic"}, "knobGtr": {"1058013184": "Bass", "1058013185": "Mid", "1058013186": "Treble", "1058013187": "Drive", "1058013188": "Presence", "1058013189": "Volume"}, "effects": {"512,2": ["Blue Comp", {"1058013185": "Sustain", "1058013186": "Level"}], "512,3": ["FX-Blue Comp Treb", {"1058013185": "Level", "1058013186": "Sustain"}], "512,4": ["Red Comp", {"1058013185": "Sustain", "1058013186": "Level"}], "512,5": ["Vetta Comp", {"1058013185": "Sens", "1058013186": "Level"}], "512,6": ["FX-Vetta Juice", {"1058013185": "Amount", "1058013186": "Level"}], "512,7": ["Auto Swell", {"1058013185": "Ramp", "1058013186": "Depth"}], "512,9": ["Female De-Esser", {"1058013185": "Frequency", "1058013186": "Amount"}], "512,10": ["Male De-Esser", {"1058013185": "Frequency", "1058013186": "Amount"}], "517,0": ["Facial Fuzz", {"1058013185": "Drive", "1058013186": "Gain", "1058013187": "Tone"}], "517,1": ["FX-Tube Drive", {"1058013185": "Drive", "1058013186": "Treble", "1058013187": "Gain", "1058013188": "Bass"}], "517,2": ["Fuzz Pi", {"1058013185": "Drive", "1058013186": "Gain", "1058013187": "Tone"}], "517,3": ["Screamer", {"1058013185": "Drive", "1058013186": "Gain", "1058013187": "Tone"}], "517,4": ["Octave Fuzz", {"1058013185": "Drive", "1058013186": "Gain", "1058013187": "Tone"}], "517,5": ["Classic Distortion", {"1058013185": "Drive", "1058013186": "Gain", "1058013187": "Tone"}], "517,6": ["FX-Killer Z", {"1058013185": "Drive", "1058013186": "Contour", "1058013187": "Gain", "1058013188": "Mid", "1058013189": "Midfreq"}], "517,7": ["FX-Boost+EQ", {"1058013185": "Gain", "1058013186": "Bass", "1058013187": "Treble", "1058013188": "Mid", "1058013189": "Midfreq"}], "517,8": ["Bass Overdrive", {"1058013185": "Bass", "1058013186": "Treble", "1058013187": "Drive", "1058013188": "Gain"}], "517,9": ["Bronze Master", {"1058013185": "Drive", "1058013186": "Tone", "1058013188": "Blend"}], "522,0": ["Auto Wah", {"1058013185": "Sensitivity", "1058013186": "Q"}], "522,7": ["FX-Saturn 5 Ring Mod", {"1058013185": "Wave", "1058013188": "Mix"}], "522,8": ["FX-Double Bass", {"1058013185": "-1 Oct", "1058013186": "-2 Oct", "1058013188": "Mix"}], "522,10": ["FX-Dingo Tron", {"1058013186": "Sens", "1058013187": "Q"}], "522,11": ["FX-Clean Sweep", {"1058013185": "Decay", "1058013186": "Sens", "1058013187": "Q"}], "522,12": ["FX-Seismik Synth", {"1058013185": "Wave", "1058013188": "Mix"}], "522,13": ["Sub Octaves", {"1058013185": "-1 Oct", "1058013186": "-2 Oct", "1058013188": "Mix"}], "522,14": ["Bender", {"1058013185": "Position", "1058013188": "Mix"}], "522,1": ["FX-Synth Lead", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,2": ["FX-Synth String", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,3": ["FX-Synth Analog", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,4": ["FX-Synth FX", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,5": ["FX-Buzz Wave", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,6": ["FX-Rez Synth", {"1058013185": "Wave", "1058013186": "Filter", "1058013187": "Decay", "1058013188": "Mix"}], "522,9": ["FX-Synth Harmony", {"1058013185": "Wave", "1058013188": "Mix"}], "515,4": ["Sine Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "515,5": ["Analog Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "515,6": ["Line 6 Flanger", {"1058013184": "Speed", "1058013185": "Depth", "1057030145": "Mix"}], "515,7": ["Jet Flanger", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Fdbk", "1058013187": "Manual", "1057030145": "Mix"}], "515,8": ["Phaser", {"1058013184": "Speed", "1058013185": "Fdbk", "1057030145": "Mix"}], "515,9": ["U-Vibe", {"1058013184": "Speed", "1058013185": "Depth", "1057030145": "Mix"}], "515,10": ["Opto Tremolo", {"1058013184": "Speed", "1058013185": "Wave", "1057030145": "Mix"}], "515,11": ["Bias Tremolo", {"1058013184": "Speed", "1058013185": "Wave", "1057030145": "Mix"}], "515,12": ["Rotary Drum+Horn", {"1058013184": "Speed", "1058013186": "Tone", "1057030145": "Mix"}], "515,13": ["Rotary Drum", {"1058013184": "Speed", "1058013186": "Tone", "1057030145": "Mix"}], "515,14": ["Auto Pan", {"1058013184": "Speed", "1058013185": "Wave", "1057030145": "Mix"}], "515,17": ["FX-Lumpy Phase", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "515,18": ["FX-Stereo Square Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Predelay", "1058013187": "Fdbk", "1057030145": "Mix"}], "515,19": ["FX-Expo Flange", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Fdbk", "1058013187": "Predelay", "1057030145": "Mix"}], "515,20": ["FX-Random Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "515,21": ["FX-Analog Square Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "515,23": ["FX-POD Purple X", {"1058013184": "Speed", "1058013185": "Fdbk", "1058013186": "Depth", "1057030145": "Mix"}], "515,24": ["FX-Random S&H", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Q", "1057030145": "Mix"}], "515,25": ["FX-Tape Eater", {"1058013184": "Speed", "1058013185": "Fdbk", "1058013186": "Flut", "1058013187": "Dist", "1057030145": "Mix"}], "515,26": ["FX-Hi Talk", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Q", "1057030145": "Mix"}], "515,27": ["FX-Sweeper", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Q", "1058013187": "Freq", "1057030145": "Mix"}], "515,28": ["FX-Warble-Matic", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Q", "1057030145": "Mix"}], "515,30": ["FX-Stereo Expo Chorus", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Predelay", "1058013187": "Fdbk", "1057030145": "Mix"}], "515,31": ["FX-Stereo Square Flange", {"1058013184": "Speed", "1058013185": "Depth", "1058013186": "Predelay", "1058013187": "Fdbk", "1057030145": "Mix"}], "514,2": ["Analog Delay", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "514,3": ["Analog Delay w/Mod", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Speed", "1058013187": "Depth", "1057030145": "Mix"}], "514,4": ["Tube Echo", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Flutter", "1058013187": "Drive", "1057030145": "Mix"}], "514,5": ["Multi-Head Delay", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Heads", "1058013187": "Flutter", "1057030145": "Mix"}], "514,6": ["Sweep Echo", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Speed", "1058013187": "Depth", "1057030145": "Mix"}], "514,7": ["Digital Delay", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "514,8": ["Stereo Delay", {"1058013184": "Time", "1058013185": "Offset", "1058013186": "L Fdbk", "1058013187": "R Fdbk", "1057030145": "Mix"}], "514,9": ["Ping Pong", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Offset", "1058013187": "Spread", "1057030145": "Mix"}], "514,10": ["Reverse Delay", {"1058013184": "Time", "1058013185": "Fdbk", "1057030145": "Mix"}], "514,11": ["FX-Tape Echo", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Bass", "1058013187": "Treble", "1057030145": "Mix"}], "514,12": ["FX-Echo Platter", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Heads", "1058013187": "Flutter", "1057030145": "Mix"}], "514,13": ["FX-Low Rez", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Tone", "1057030145": "Mix"}], "514,14": ["FX-Phaze Eko", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Speed", "1058013187": "Depth", "1057030145": "Mix"}], "514,15": ["FX-Bubble Echo", {"1058013184": "Time", "1058013185": "Fdbk", "1058013186": "Speed", "1058013187": "Depth", "1057030145": "Mix"}], "516,2": ["Lux Spring", {"1058013184": "Dwell", "1058013186": "Tone", "1057030146": "Mix"}], "516,3": ["Standard Spring", {"1058013184": "Dwell", "1058013186": "Tone", "1057030146": "Mix"}], "516,4": ["King Spring", {"1058013184": "Dwell", "1058013186": "Tone", "1057030146": "Mix"}], "516,5": ["Small Room", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,6": ["Tiled Room", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,7": ["Brite Room", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,8": ["Dark Hall", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,9": ["Medium Hall", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,10": ["Large Hall", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,11": ["Rich Chamber", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,12": ["Chamber", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,13": ["Cavernous", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,14": ["Slap Plate", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,15": ["Vintage Plate", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "516,16": ["Large Plate", {"1058013184": "Decay", "1058013185": "Predelay", "1058013186": "Tone", "1057030146": "Mix"}], "518,0": ["Vetta Wah", {"1056964609": "Position"}], "518,3": ["Fassel", {"1056964609": "Position"}], "518,4": ["Weeper", {"1056964609": "Position"}], "518,5": ["Chrome", {"1056964609": "Position"}], "518,6": ["Chrome Custom", {"1056964609": "Position"}], "518,7": ["Throaty", {"1056964609": "Position"}], "518,8": ["Conductor", {"1056964609": "Position"}], "518,9": ["Colorful", {"1056964609": "Position"}], "523,0": ["Noise Gate", {"1056964608": "Threshold", "1056964611": "Decay"}], "523,1": ["Compressor", {"1058013184": "Gain?", "1058013185": "Threshold?"}], "523,10": ["FX Loop", {"1056964609": "Send?", "1056964610": "Return", "1057030145": "Mix"}], "524,2": ["4-Band EQ", {"1058013184": "Freq 1", "1058013185": "Gain 1", "1058013186": "Freq 2", "1058013187": "Gain 2", "1058013188": "Freq 3", "1058013189": "Gain 3", "1058013190": "Freq 4", "1058013191": "Gain 4"}], "519,0": ["Volume Pedal", {"1056964612": "Min Vol", "1056964613": "Max Vol"}]}, "pedalControl": {"0": "Tone 1", "1": "Tone 2", "2": "Both Tones"}, "footswitch": {"0": "Compressor", "1": "Amp", "2": "FX Loop", "3": "Reverb"}};
+// core.js — lógica sin DOM: .x3m y .l6t (port de x3lib.py / l6t.py). Todo lo no modificado se conserva byte a byte.
+const HDR = 16, REC = 2048, NREC = 256, BLK0 = 228, BLKSZ = 140, MAXPAIRS = 16, SIZE = HDR + NREC * REC;
+const CHN = "ABCD";
+const TAG0 = 0x3f100000;
+const CAT = { AMP_GTR: 2, AMP_BASS: 3, PREAMP: 4, CAB_GTR: 258, CAB_BASS: 259, MISC: 523 };
+// cat -> bloques cuyos modelos viven en esa categoría (para los menús de modelo)
+const BLOCK_CATS = { stomp: [512, 517, 522], mod: [515], delay: [514], reverb: [516], wah: [518], vol: [519], eq: [524] };
+const MISC_ID = { gate: 0, comp: 1, fxloop: 10 };
+// posición en la cadena: [grupo, slot]. Grupo 2 = antes del amp, 3 = amp/cab/EQ, 5 = después.
+const POS = {
+  mod: { pre: [2, 4], post: [5, 3] }, delay: { pre: [2, 5], post: [5, 4] }, reverb: { pre: [2, 6], post: [5, 5] },
+  vol: { pre: [2, 1], post: [5, 2] }, fxloop: { pre: [2, 12], post: [5, 9] },
+};
+
+const rdv = (rec) => new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+const chIndex = (bank, c, tone) => ((bank - 1) * 4 + c) * 2 + (tone - 1);
+const chLabel = (ch) => String(Math.floor(ch / 4) + 1).padStart(2, "0") + CHN[ch % 4];
+
+// ---- Bundle -------------------------------------------------------------------------------------
+class Bundle {
+  constructor(buf) {
+    const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (u.length !== SIZE || String.fromCharCode(u[0], u[1], u[2], u[3]) !== "X3MM")
+      throw new Error("No es un .x3m válido (tamaño o cabecera incorrectos).");
+    this.header = u.slice(0, HDR);
+    this.recs = [];
+    for (let i = 0; i < NREC; i++) this.recs.push(u.slice(HDR + i * REC, HDR + (i + 1) * REC));
+  }
+  toBytes() {
+    const out = new Uint8Array(SIZE);
+    out.set(this.header, 0);
+    this.recs.forEach((r, i) => out.set(r, HDR + i * REC));
+    return out;
+  }
+}
+
+// ---- Campos del tone ----------------------------------------------------------------------------
+const Tone = {
+  name(rec) { let s = ""; for (let i = 0; i < 16 && rec[i]; i++) s += String.fromCharCode(rec[i]); return s; },
+  setName(rec, s) { for (let i = 0; i < 16; i++) { const c = s.charCodeAt(i); rec[i] = i < s.length ? (c < 256 ? c : 63) : 0; } },
+  isEmpty(rec) { return rec.every((b) => b === 0); },
+  dual(rec) { return !!rec[85]; }, setDual(rec, v) { rec[85] = v ? 1 : 0; },
+  pedal(rec) { return rec[54]; }, setPedal(rec, v) { rec[54] = v; },
+  fs(rec) { return rec[87]; }, setFs(rec, v) { rec[87] = v; },
+  tempo(rec) { return rdv(rec).getFloat32(56, true); }, setTempo(rec, v) { rdv(rec).setFloat32(56, v, true); },
+};
+
+// ---- Bloques ------------------------------------------------------------------------------------
+const Blk = {
+  base: (n) => BLK0 + BLKSZ * n,
+  head(rec, n) {
+    const b = Blk.base(n), v = rdv(rec);
+    return { id: v.getUint16(b, true), cat: v.getUint16(b + 2, true), slot: v.getUint16(b + 4, true),
+             group: v.getUint16(b + 6, true), on: !!rec[b + 8] };
+  },
+  setIdCat(rec, n, cat, id) { const b = Blk.base(n), v = rdv(rec); v.setUint16(b, id, true); v.setUint16(b + 2, cat, true); },
+  setOn(rec, n, on) { rec[Blk.base(n) + 8] = on ? 1 : 0; },
+  setPos(rec, n, group, slot) { const b = Blk.base(n), v = rdv(rec); v.setUint16(b + 4, slot, true); v.setUint16(b + 6, group, true); },
+  params(rec, n) {            // [[tag, valor], ...] en el orden almacenado
+    const v = rdv(rec), out = []; let o = Blk.base(n) + 12;
+    for (let i = 0; i < MAXPAIRS; i++, o += 8) {
+      const t = v.getUint32(o, true); if (t === 0) break;
+      out.push([t, v.getFloat32(o + 4, true)]);
+    }
+    return out;
+  },
+  setParams(rec, n, pairs) {
+    if (pairs.length > MAXPAIRS - 1) throw new Error("demasiados parámetros");
+    const b = Blk.base(n), v = rdv(rec); let o = b + 12;
+    for (const [t, f] of pairs) { v.setUint32(o, t, true); v.setFloat32(o + 4, f, true); o += 8; }
+    rec.fill(0, o, b + BLKSZ);
+    rec[b + 11] = pairs.length;
+  },
+  setParam(rec, n, tag, val) {
+    const p = Blk.params(rec, n); const hit = p.find((x) => x[0] === tag);
+    if (hit) hit[1] = val; else p.push([tag, val]);
+    Blk.setParams(rec, n, p);
+  },
+};
+
+// ---- Nombres y modelos --------------------------------------------------------------------------
+const effKey = (cat, id) => cat + "," + id;
+function modelName(n, cat, id) {
+  if (n === 0) {
+    if (cat === 2 && id === 0) return "No Amp";
+    const t = { 2: DATA.ampsGtr, 3: DATA.ampsBass, 4: DATA.preamps }[cat] || {};
+    return t[id] || `amp cat${cat} id${id}`;
+  }
+  if (n === 1) {
+    const t = { 258: DATA.cabsGtr, 259: DATA.cabsBass }[cat] || {};
+    return t[id] || (id === 0 ? "No Cabinet" : `cab cat${cat} id${id}`);
+  }
+  const e = DATA.effects[effKey(cat, id)];
+  return e ? e[0] : `cat${cat} id${id}`;
+}
+function knobNames(n, cat, id) {          // { tag: nombre }
+  if (n === 0 && cat === 2) return DATA.knobGtr;
+  if (n > 1) { const e = DATA.effects[effKey(cat, id)]; return e ? e[1] : {}; }
+  return {};
+}
+function modelOptions(n) {                // [{group, label, cat, id}]
+  const name = DATA.blocks[n], out = [];
+  const add = (group, cat, tbl) => Object.keys(tbl).map(Number).sort((a, b) => a - b)
+    .forEach((id) => out.push({ group, label: tbl[id], cat, id }));
+  if (name === "amp") {
+    out.push({ group: "Guitarra", label: "No Amp", cat: 2, id: 0 });
+    add("Guitarra", 2, DATA.ampsGtr); add("Bajo", 3, DATA.ampsBass); add("Pre-amps", 4, DATA.preamps);
+  } else if (name === "cab") {
+    out.push({ group: "Guitarra", label: "No Cabinet", cat: 258, id: 0 });
+    add("Guitarra", 258, DATA.cabsGtr); add("Bajo", 259, DATA.cabsBass);
+  } else if (name in MISC_ID) {
+    out.push({ group: "", label: modelName(n, CAT.MISC, MISC_ID[name]), cat: CAT.MISC, id: MISC_ID[name] });
+  } else {
+    const gl = { 512: "Compresores", 517: "Distorsiones", 522: "Octava / Synth / Wah-FX" };
+    for (const cat of BLOCK_CATS[name]) {
+      Object.entries(DATA.effects).filter(([k]) => +k.split(",")[0] === cat)
+        .sort((a, b) => +a[0].split(",")[1] - +b[0].split(",")[1])
+        .forEach(([k, e]) => out.push({ group: gl[cat] || "", label: e[0], cat, id: +k.split(",")[1] }));
+    }
+  }
+  return out;
+}
+// cambia el modelo de un bloque conservando los valores de las perillas que coinciden por tag
+function changeModel(rec, n, cat, id) {
+  const old = new Map(Blk.params(rec, n));
+  Blk.setIdCat(rec, n, cat, id);
+  if (n === 1) return;                                  // la cabina no tiene perillas conocidas
+  let names = knobNames(n, cat, id);
+  let tags = Object.keys(names).map(Number).filter((t) => !String(names[t]).endsWith("?"));
+  if (n === 0 && cat !== 2) tags = old.size ? [...old.keys()] : [0, 1, 2, 3, 4, 5].map((k) => TAG0 + k);
+  Blk.setParams(rec, n, tags.map((t) => [t, old.has(t) ? old.get(t) : (names[t] === "Max Vol" ? 1.0 : 0.5)]));
+}
+function chainOrder(rec) {                // bloques ordenados (grupo, slot) para dibujar la cadena
+  const rank = { 2: 0, 3: 1, 5: 2 };
+  return DATA.blocks.map((nm, n) => ({ n, nm, ...Blk.head(rec, n) }))
+    .sort((a, b) => ((rank[a.group] ?? 9) - (rank[b.group] ?? 9)) || a.slot - b.slot || a.n - b.n);
+}
+const f32 = (x) => Math.fround(x);
+const delayMs = (v) => 20 + 1980 * v, modHz = (v) => 0.10 + 14.9 * v, eqDb = (v) => -12.8 + 25.4 * v;
+function unitText(n, cat, name, v) {      // texto con unidades para perillas medidas en GearBox
+  const b = DATA.blocks[n];
+  if (b === "delay" && name === "Time") return delayMs(v).toFixed(0) + " ms";
+  if (b === "mod" && name === "Speed") return modHz(v).toFixed(2) + " Hz";
+  if (b === "eq" && /^Gain/.test(name)) return eqDb(v).toFixed(1) + " dB";
+  return (100 * v).toFixed(0) + " %";
+}
+
+// ---- .l6t ---------------------------------------------------------------------------------------
+const L6_TEMPO = 0x3f200001;
+const L6_CATBLOCK = { 2: "amp", 3: "amp", 4: "amp", 0x102: "cab", 0x103: "cab", 0x200: "stomp", 0x205: "stomp", 0x20a: "stomp",
+                      0x203: "mod", 0x202: "delay", 0x204: "reverb", 0x206: "wah", 0x207: "vol", 0x20c: "eq" };
+class L6Tone {
+  constructor(buf) {
+    const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    this.b = u; this.v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    const tag = (o) => String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]);
+    this.tag = tag;
+    if (tag(0) !== "FORM" || tag(8) !== "L6PA") throw new Error("No es un .l6t (FORM/L6PA).");
+    this.tempo = null; this.modules = []; this.date = ""; this.ampName = "";
+    this._walk(12, 8 + this.v.getUint32(4), null);
+  }
+  _utf16(o, n) { let s = ""; for (let i = 0; i + 1 < n; i += 2) s += String.fromCharCode(this.v.getUint16(o + i)); return s.replace(/\0+$/, ""); }
+  _walk(o, end, cur) {
+    const { v, tag } = this;
+    while (o + 8 <= end) {
+      const t = tag(o), n = v.getUint32(o + 4), body = o + 8;
+      if (t === "FORM" || t === "LIST") {
+        const isModl = tag(o + 8) === "MODL";
+        if (isModl) cur = { minf: null, parms: [] };
+        this._walk(o + 12, o + 8 + n, cur);
+        if (isModl) { this._close(cur); cur = null; }
+      } else if (t === "MINF" && cur && n >= 12) {
+        cur.minf = [0, 1, 2, 3, 4, 5].map((i) => v.getUint16(body + 2 * i));
+      } else if (t === "PARM" && cur && n === 12) {
+        const tg = v.getUint32(body), fl = v.getUint32(body + 4);
+        cur.parms.push([tg, fl, fl === 1 ? v.getFloat32(body + 8) : v.getUint32(body + 8)]);
+      } else if (t === "IDAT") this.date = this._utf16(body, n);
+      else if (t === "IAMP") this.ampName = this._utf16(body, n);
+      o += 8 + n + (n & 1);
+    }
+  }
+  _close(cur) {
+    const m = cur.minf; if (!m) return;
+    if (!this.modules.length && this.tempo === null && m[0] === 0x3e70) {
+      for (const [t, , val] of cur.parms) if (t === L6_TEMPO) this.tempo = val;
+      this.modules.push(null); return;
+    }
+    this.modules.push({ cat: m[0], id: m[1], group: m[2], slot: m[3], c: m[4], on: !!m[5], params: cur.parms });
+  }
+  get mods() { return this.modules.filter((m) => m); }
+  static blockOf(m) {
+    if (m.cat === 0x20b) return { 0: "gate", 1: "comp", 10: "fxloop" }[m.id];
+    return L6_CATBLOCK[m.cat];
+  }
+  static allowed(m) {
+    if (m.cat === 2) return new Set(Object.keys(DATA.knobGtr).map(Number));
+    if (m.cat === 3 || m.cat === 4) return new Set([...Array(12).keys()].map((k) => TAG0 + k));
+    if (m.cat === 0x102 || m.cat === 0x103) return new Set();
+    const e = DATA.effects[effKey(m.cat === 0x20b ? 523 : m.cat, m.id)];
+    return new Set(e ? Object.keys(e[1]).map(Number) : []);
+  }
+  // Escribe el .l6t sobre un registro de tone (Uint8Array de 2048 bytes). Devuelve el informe de lo no mapeado.
+  applyTo(rec) {
+    const rep = { unmapped: [], intParams: [], dropped: [], filled: [], absentOff: [] };
+    const seen = new Set();
+    for (const m of this.mods) {
+      const blk = L6Tone.blockOf(m);
+      if (!blk || seen.has(blk)) { rep.unmapped.push(`cat 0x${m.cat.toString(16)} id ${m.id} grupo ${m.group} slot ${m.slot}`); continue; }
+      seen.add(blk);
+      const n = DATA.blocks.indexOf(blk), cat = m.cat !== 0x20b ? m.cat : 523;
+      Blk.setIdCat(rec, n, cat, m.id); Blk.setOn(rec, n, m.on); Blk.setPos(rec, n, m.group, m.slot);
+      const allowed = L6Tone.allowed(m), fl = new Map();
+      for (const [t, f, val] of m.params) {
+        if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
+        else if (allowed.has(t)) fl.set(t, f32(val));
+        else rep.dropped.push(`${blk} 0x${t.toString(16)}=${val.toFixed(3)}`);
+      }
+      const e = DATA.effects[effKey(cat, m.id)];
+      if (e) for (const [t, nm] of Object.entries(e[1])) {
+        const tn = +t;
+        if (!fl.has(tn) && !nm.endsWith("?")) { fl.set(tn, nm === "Max Vol" ? 1.0 : 0.5); rep.filled.push(`${blk} ${nm}`); }
+      }
+      Blk.setParams(rec, n, [...fl.entries()]);
+    }
+    for (const nm of DATA.blocks) if (!seen.has(nm) && nm !== "fxloop") { Blk.setOn(rec, DATA.blocks.indexOf(nm), false); rep.absentOff.push(nm); }
+    if (this.tempo) Tone.setTempo(rec, this.tempo);
+    return rep;
+  }
+}
+
+if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, modelName, knobNames, modelOptions, changeModel,
+  chainOrder, unitText, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+
+// ui.js — interfaz. Usa core.js (sin DOM). No envía nada a la pedalera: solo lee/escribe archivos .x3m locales.
+const $ = (id) => document.getElementById(id);
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+}
+const BLK_LABEL = { amp: "AMP", cab: "CAB", stomp: "STOMP", mod: "MOD", delay: "DELAY", reverb: "REVERB", gate: "GATE", comp: "COMP", eq: "EQ", wah: "WAH", vol: "VOL", fxloop: "FX LOOP" };
+const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
+
+const S = { bundle: null, orig: null, fname: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
+const cur = () => S.ch * 2 + S.tone;
+const rec = () => S.bundle.recs[cur()];
+const same = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+
+function recalc(i) { if (same(S.bundle.recs[i], S.orig[i])) S.dirty.delete(i); else S.dirty.add(i); }
+function pushUndo(idxs) {
+  S.undo.push(idxs.map((i) => [i, S.bundle.recs[i].slice()]));
+  if (S.undo.length > 300) S.undo.shift();
+  $("b-undo").disabled = false;
+}
+function status() {
+  const n = S.dirty.size;
+  $("file-info").textContent = S.bundle ? `${S.fname} · ${n ? n + " tone(s) modificado(s)" : "sin cambios"}` : "Sin archivo";
+  $("b-undo").disabled = !S.undo.length;
+  $("b-revert").disabled = !S.bundle || !S.dirty.has(cur());
+  $("b-save").disabled = !S.bundle;
+  $("b-l6t").disabled = !S.bundle || Tone.isEmpty(rec());
+}
+function touched(...idxs) {            // tras cualquier cambio: recalcula marcas y refresca la fila
+  idxs.forEach(recalc);
+  new Set(idxs.map((i) => i >> 1)).forEach(refreshRow);
+  status();
+}
+
+// ---- Biblioteca ---------------------------------------------------------------------------------
+function rowContent(ch) {
+  const a = S.bundle.recs[ch * 2], b = S.bundle.recs[ch * 2 + 1];
+  const dirty = S.dirty.has(ch * 2) || S.dirty.has(ch * 2 + 1);
+  return [el("span", { class: "id", text: chLabel(ch) }), el("span", { class: "nm", text: Tone.isEmpty(a) ? "(vacío)" : Tone.name(a) || "(sin nombre)" }),
+    Tone.dual(b) && !Tone.isEmpty(b) ? el("span", { class: "t2", text: "+" + Tone.name(b) }) : null,
+    el("span", { class: "dot", text: dirty ? "●" : "" })];
+}
+function refreshRow(ch) {
+  const r = document.querySelector(`.row[data-ch="${ch}"]`); if (r) r.replaceChildren(...rowContent(ch));
+}
+function renderList() {
+  const L = $("list"); L.replaceChildren(); if (!S.bundle) return;
+  const q = S.q.trim().toLowerCase();
+  for (let ch = 0; ch < 128; ch++) {
+    const names = [0, 1].map((t) => Tone.name(S.bundle.recs[ch * 2 + t]).toLowerCase());
+    if (q && !names.some((n) => n.includes(q)) && !chLabel(ch).toLowerCase().includes(q)) continue;
+    if (!q && ch % 4 === 0) L.append(el("div", { class: "bank", text: "BANCO " + (ch / 4 + 1) }));
+    L.append(el("div", { class: "row" + (ch === S.ch ? " sel" : ""), "data-ch": ch, onclick: () => selectCh(ch) }, rowContent(ch)));
+  }
+}
+function selectCh(ch) { S.ch = ch; S.tone = 0; S.blk = 0; document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", +r.dataset.ch === ch)); renderEdit(); status(); }
+
+// ---- Edición ------------------------------------------------------------------------------------
+function live(input, fn) {            // un solo punto de deshacer por gesto (arrastre/tecleo)
+  const idx = cur();
+  input.addEventListener("input", () => { if (!input._s) { pushUndo([idx]); input._s = 1; } fn(input); touched(idx); });
+  input.addEventListener("change", () => { input._s = 0; });
+}
+function act(fn, rerender = "edit") {   // acción puntual con deshacer
+  const idx = cur(); pushUndo([idx]); fn(rec()); touched(idx); if (rerender) renderEdit();
+}
+function knobLabel(tag, names) { return names[tag] || ((tag & 0xffff0000) >>> 0 === 0x3f100000 ? "Perilla " + (tag & 0xff) : "0x" + tag.toString(16)); }
+
+function renderEdit() {
+  const E = $("edit"); E.replaceChildren();
+  if (!S.bundle) {
+    E.append(el("div", { class: "empty" }, el("b", { text: "Arrastra aquí un archivo .x3m" }), el("br"),
+      "o pulsa «Abrir .x3m». Trabaja solo con archivos de tu computadora:", el("br"),
+      "no envía nada a la pedalera ni cambia tu original (guarda una copia nueva).", el("br"),
+      "Tus respaldos de GearBox están en Documentos\\Line 6\\Tones\\GearBox."));
+    return;
+  }
+  const r = rec(), idx = cur();
+  const t1 = S.bundle.recs[S.ch * 2], t2 = S.bundle.recs[S.ch * 2 + 1];
+  // cabecera: nombre, pestañas, opciones del tone
+  const nameIn = el("input", { id: "tname", maxlength: 16, value: Tone.name(r), placeholder: "Nombre (16 máx.)" });
+  live(nameIn, (i) => Tone.setName(rec(), i.value));
+  const tabs = el("div", { class: "tabs row2" }, [0, 1].map((t) => el("button", { class: S.tone === t ? "on" : "", onclick: () => { S.tone = t; S.blk = 0; renderEdit(); status(); },
+    text: `Tone ${t + 1}${Tone.isEmpty(S.bundle.recs[S.ch * 2 + t]) ? " (vacío)" : ""}` })));
+  E.append(el("div", { class: "bar" }, el("strong", { text: chLabel(S.ch) }), nameIn, tabs));
+  if (Tone.isEmpty(r)) { E.append(el("div", { class: "empty", text: "Este tone está vacío. Puedes importarle un .l6t o copiar un canal aquí." }), channelOps(), ); return; }
+
+  const tempo = el("input", { type: "number", min: 40, max: 240, step: 1, value: Math.round(Tone.tempo(r)), style: "width:70px" });
+  live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) Tone.setTempo(rec(), v); });
+  const fs = el("select", {}, Object.entries(DATA.footswitch).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.fs(r) })));
+  fs.onchange = () => act((x) => Tone.setFs(x, +fs.value), null);
+  const opts = el("div", { class: "bar" }, el("label", {}, "Tempo", tempo), el("label", {}, "Footswitch", fs));
+  if (S.tone === 0) {
+    const pc = el("select", {}, Object.entries(DATA.pedalControl).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.pedal(r) })));
+    pc.onchange = () => act((x) => Tone.setPedal(x, +pc.value), null);
+    opts.append(el("label", {}, "Pedal control", pc));
+  } else {
+    const dt = el("input", { type: "checkbox", checked: Tone.dual(r) });
+    dt.onchange = () => act((x) => Tone.setDual(x, dt.checked), null); refreshRow(S.ch);
+    opts.append(el("label", {}, dt, "Dual Tone"));
+  }
+  E.append(opts);
+
+  // cadena de señal
+  const order = chainOrder(r), chain = el("div", { class: "chain" });
+  for (const g of [2, 3, 5]) {
+    const bl = order.filter((b) => b.group === g); if (!bl.length) continue;
+    chain.append(el("div", { class: "seg " + SEG[g][0] }, el("h4", { text: SEG[g][1] }),
+      el("div", { class: "cards" }, bl.map((b) => el("div", { class: "card" + (b.n === S.blk ? " sel" : "") + (b.on ? "" : " off"), onclick: () => { S.blk = b.n; renderEdit(); } },
+        el("div", { class: "k" }, el("span", { text: BLK_LABEL[b.nm] }),
+          el("span", { class: "pw", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
+            onclick: (ev) => { ev.stopPropagation(); act((x) => Blk.setOn(x, b.n, !b.on)); } })),
+        el("div", { class: "m", text: modelName(b.n, b.cat, b.id) }))))));
+  }
+  const odd = order.filter((b) => ![2, 3, 5].includes(b.group));
+  if (odd.length) chain.append(el("div", { class: "seg" }, el("h4", { text: "OTROS (grupo desconocido)" }), el("div", { class: "cards" }, odd.map((b) => el("div", { class: "card", onclick: () => { S.blk = b.n; renderEdit(); } }, el("div", { class: "k", text: BLK_LABEL[b.nm] }), el("div", { class: "m", text: modelName(b.n, b.cat, b.id) }))))));
+  E.append(chain, blockPanel(r), channelOps());
+}
+
+function blockPanel(r) {
+  const n = S.blk, h = Blk.head(r, n), nm = DATA.blocks[n];
+  const P = el("div", { class: "panel" });
+  const on = el("input", { type: "checkbox", checked: h.on }); on.onchange = () => act((x) => Blk.setOn(x, n, on.checked));
+  const opts = modelOptions(n);
+  const sel = el("select", { class: "model", disabled: opts.length <= 1 });
+  const key = h.cat + ":" + h.id; let found = false; const groups = {};
+  for (const o of opts) {
+    const g = groups[o.group] || (groups[o.group] = o.group ? el("optgroup", { label: o.group }) : sel);
+    const ok = o.cat + ":" + o.id === key; found = found || ok;
+    g.append(el("option", { value: o.cat + ":" + o.id, text: o.label, selected: ok }));
+    if (g !== sel && !g.parentNode) sel.append(g);
+  }
+  if (!found) sel.prepend(el("option", { value: key, text: modelName(n, h.cat, h.id) + " (desconocido)", selected: true }));
+  sel.onchange = () => { const [c, i] = sel.value.split(":").map(Number); act((x) => changeModel(x, n, c, i)); };
+  const head = el("div", { class: "row2" }, el("h3", { text: BLK_LABEL[nm] }), el("label", { class: "row2" }, on, "Encendido"), sel);
+  if (POS[nm]) {
+    const isPre = h.group === 2;
+    const ps = el("select", {}, el("option", { value: "pre", text: "Antes del amp", selected: isPre }), el("option", { value: "post", text: "Después del amp", selected: !isPre }));
+    ps.onchange = () => act((x) => Blk.setPos(x, n, ...POS[nm][ps.value]));
+    head.append(ps);
+  }
+  P.append(head);
+  const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n), grid = el("div", { class: "grid" });
+  if (n === 0) params.sort((a, b) => a[0] - b[0]);       // amp: Bass, Mid, Treble, Drive, Presence, Volume
+  for (const [tag, val] of params) {
+    const label = knobLabel(tag, names), out = el("span", { class: "v", text: unitText(n, h.cat, label.replace("?", ""), val) });
+    const sl = el("input", { type: "range", min: 0, max: 1, step: 0.001, value: val });
+    live(sl, (i) => { const v = Math.fround(+i.value); Blk.setParam(rec(), n, tag, v); out.textContent = unitText(n, h.cat, label.replace("?", ""), v); });
+    grid.append(el("div", { class: "knob", title: "tag 0x" + tag.toString(16) }, el("span", { text: label }), sl, out));
+  }
+  P.append(params.length ? grid : el("div", { class: "note", text: "Este bloque no tiene perillas editables." }));
+  const unk = Object.entries(names).filter(([t, v]) => String(v).endsWith("?")).length;
+  P.append(el("div", { class: "note" }, "Cambiar de modelo es experimental: conserva las perillas que coinciden y rellena las nuevas al 50 %. Valida en GearBox antes de enviarlo a la pedalera.", unk ? " Las perillas marcadas con «?» no están confirmadas." : ""));
+  return P;
+}
+
+function channelOps() {
+  const dest = el("select", {}, [...Array(128).keys()].map((c) => el("option", { value: c, text: chLabel(c) + "  " + (Tone.name(S.bundle.recs[c * 2]) || "(vacío)"), selected: c === (S.ch + 1) % 128 })));
+  const doOp = (f) => { const d = +dest.value; if (d === S.ch) return; const a = [S.ch * 2, S.ch * 2 + 1], b = [d * 2, d * 2 + 1]; pushUndo([...a, ...b]); f(a, b); touched(...a, ...b); renderList(); renderEdit(); };
+  return el("div", { class: "panel", style: "margin-top:12px" }, el("h3", { text: `Canal ${chLabel(S.ch)} (par Tone 1 + Tone 2)` }),
+    el("div", { class: "row2" }, "Con el canal:", dest,
+      el("button", { text: "Copiar aquí → ese canal", onclick: () => doOp((a, b) => a.forEach((x, k) => S.bundle.recs[b[k]].set(S.bundle.recs[x]))) }),
+      el("button", { text: "Intercambiar", onclick: () => doOp((a, b) => a.forEach((x, k) => { const t = S.bundle.recs[x].slice(); S.bundle.recs[x].set(S.bundle.recs[b[k]]); S.bundle.recs[b[k]].set(t); })) }),
+      el("button", { text: "Borrar este canal", onclick: () => { if (!confirm(`¿Borrar ${chLabel(S.ch)}? Se puede deshacer con Ctrl+Z.`)) return; const a = [S.ch * 2, S.ch * 2 + 1]; pushUndo(a); a.forEach((i) => S.bundle.recs[i].fill(0)); touched(...a); renderList(); renderEdit(); } })));
+}
+
+// ---- Archivos -----------------------------------------------------------------------------------
+function showDlg(title, lines) {
+  const b = document.querySelector("#dlg .box"); b.replaceChildren(el("h3", { text: title }), ...lines.map((l) => el("pre", { text: l })),
+    el("button", { class: "pri", text: "Cerrar", onclick: () => ($("dlg").style.display = "none") }));
+  $("dlg").style.display = "flex";
+}
+function openX3m(file) {
+  file.arrayBuffer().then((buf) => {
+    try { S.bundle = new Bundle(buf); } catch (e) { showDlg("No se pudo abrir", [e.message]); return; }
+    S.orig = S.bundle.recs.map((r) => r.slice()); S.fname = file.name; S.undo = []; S.dirty = new Set(); S.q = ""; $("q").value = "";
+    S.ch = Math.max(0, S.bundle.recs.findIndex((r, i) => i % 2 === 0 && !Tone.isEmpty(r)) >> 1); S.tone = 0; S.blk = 0;
+    $("q").disabled = false; renderList(); renderEdit(); status();
+    $("list").querySelector(".row.sel")?.scrollIntoView({ block: "center" });
+  });
+}
+function importL6t(file) {
+  file.arrayBuffer().then((buf) => {
+    let t; try { t = new L6Tone(buf); } catch (e) { showDlg("No se pudo leer el .l6t", [e.message]); return; }
+    const idx = cur(); pushUndo([idx]);
+    const rep = t.applyTo(rec()); Tone.setName(rec(), file.name.replace(/\.l6t$/i, "").slice(0, 16));
+    touched(idx); renderEdit();
+    const L = []; const add = (k, a) => a.length && L.push(k + ":\n  " + a.join("\n  "));
+    add("Módulos sin equivalente en el .x3m (no copiados)", rep.unmapped); add("Parámetros enteros del .l6t (no copiados)", rep.intParams);
+    add("Parámetros sin destino en el .x3m (descartados)", rep.dropped); add("Perillas que el .l6t no traía (valor por defecto)", rep.filled);
+    add("Bloques ausentes del .l6t (quedaron apagados)", rep.absentOff);
+    showDlg(`Importado: ${file.name} → ${chLabel(S.ch)} Tone ${S.tone + 1}`, L.length ? L : ["Todo se copió sin diferencias."]);
+  });
+}
+function save() {
+  const blob = new Blob([S.bundle.toBytes()], { type: "application/octet-stream" });
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const name = S.fname.replace(/\.x3m$/i, "") + `-editado-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.x3m`;
+  const a = el("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove();
+  showDlg("Copia guardada", [`${name}\n(en tu carpeta de Descargas)`,
+    "Tu archivo original no se modificó. Para llevarlo a la pedalera: GearBox → Hardware Memory Window → BUNDLE OPEN → PUT.\nHaz antes un respaldo de la memoria actual de la pedalera."]);
+}
+function undo() {
+  const u = S.undo.pop(); if (!u) return;
+  u.forEach(([i, r]) => S.bundle.recs[i].set(r)); touched(...u.map((x) => x[0])); renderList(); renderEdit();
+}
+
+$("b-open").onclick = () => $("f-x3m").click();
+$("b-l6t").onclick = () => $("f-l6t").click();
+$("f-x3m").onchange = (e) => { if (e.target.files[0]) openX3m(e.target.files[0]); e.target.value = ""; };
+$("f-l6t").onchange = (e) => { if (e.target.files[0]) importL6t(e.target.files[0]); e.target.value = ""; };
+$("b-save").onclick = save; $("b-undo").onclick = undo;
+$("b-revert").onclick = () => { const i = cur(); pushUndo([i]); S.bundle.recs[i].set(S.orig[i]); touched(i); renderEdit(); };
+$("q").oninput = (e) => { S.q = e.target.value; renderList(); };
+$("dlg").onclick = (e) => { if (e.target.id === "dlg") $("dlg").style.display = "none"; };
+addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "z" && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
+addEventListener("dragover", (e) => { e.preventDefault(); document.body.id = "drop"; });
+addEventListener("dragleave", () => { document.body.id = ""; });
+addEventListener("drop", (e) => {
+  e.preventDefault(); document.body.id = ""; const f = e.dataTransfer.files[0]; if (!f) return;
+  if (/\.x3m$/i.test(f.name)) openX3m(f); else if (/\.l6t$/i.test(f.name) && S.bundle && !Tone.isEmpty(rec())) importL6t(f);
+});
+renderEdit(); status();
+
+</script>
+</body>
+</html>
