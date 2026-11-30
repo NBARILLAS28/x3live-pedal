@@ -1,0 +1,30 @@
+# x3lib — editor offline de bundles .x3m (POD X3 Live)
+
+Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
+
+## Línea de comandos
+    python x3lib.py list  "POD X3-2026-Nov-29(16).x3m"          # los 128 canales y sus nombres
+    python x3lib.py show  "archivo.x3m" 1 A                      # detalle de 01A (Tone 1 y 2)
+    python x3lib.py diff  a.x3m b.x3m                            # tones que cambian y bytes distintos
+    python x3lib.py rename archivo.x3m 1 A 1 "MI TONE" -o nuevo.x3m
+
+## Desde Python
+    import x3lib as X
+    b = X.Bundle.load("archivo.x3m")
+    t = b.get(1, "A", 1)                  # banco 1, canal A, Tone 1
+    t.name = "NERY"; t.footswitch = 1     # 1 = Amp
+    t.block("amp").set("Drive", 0.75)     # por nombre de perilla (guitarra) o 't3'
+    t.block("delay").on = False
+    b.swap_channels((1,"A"), (1,"B")); b.copy_channel((2,"A"), (32,"D"))
+    b.save("nuevo.x3m")                   # si el destino existe, deja .bak con fecha
+
+## Garantías verificadas (2026-11-30)
+- Leer y volver a escribir los 19 .x3m de GearBox da bytes idénticos.
+- Una edición (nombre, perilla, ON/OFF, footswitch, mix) cambió solo 12 bytes del registro editado.
+- Todo lo que no se edita se conserva tal cual.
+
+## Límites conocidos
+- Tags de Compresor (Threshold/Gain) y Send del FX Loop sin confirmar (marcados con "?").
+- Mapa de perillas de amps de bajo y pre-amps pendiente (se muestran como tags hex).
+- Aún no lee/escribe .l6t (formato FORM/LIST tipo IFF, ya decodificado en parte).
+- NO envía nada a la pedalera. Enviar un bundle (PUT) sigue sin probarse a propósito.

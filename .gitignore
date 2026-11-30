@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.bak-*
+# Bundles y tones personales: no se suben por defecto
+*.x3m
+*.l6t
+*.pcapng
