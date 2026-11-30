@@ -202,6 +202,10 @@ def _cli(argv):
     p = sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b")
     p = sub.add_parser("rename"); p.add_argument("file"); p.add_argument("bank", type=int)
     p.add_argument("ch"); p.add_argument("tone", type=int); p.add_argument("name"); p.add_argument("-o", "--out", required=True)
+    p = sub.add_parser("l6t", help="ver un .l6t"); p.add_argument("file")
+    p = sub.add_parser("import-l6t", help="copiar un .l6t a un tone de un .x3m")
+    p.add_argument("bundle"); p.add_argument("l6t"); p.add_argument("bank", type=int); p.add_argument("ch")
+    p.add_argument("tone", type=int); p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "list":
         for l in Bundle.load(a.file).listing(): print(l)
@@ -211,6 +215,17 @@ def _cli(argv):
     elif a.cmd == "diff":
         A, B = Bundle.load(a.a), Bundle.load(a.b)
         for i, offs in A.diff(B): print(label(i), A.tones[i].name, "->", B.tones[i].name, f"{len(offs)} bytes", offs[:8])
+    elif a.cmd == "l6t":
+        import l6t; print(l6t.L6Tone.load(a.file).describe())
+    elif a.cmd == "import-l6t":
+        import l6t
+        b, t = Bundle.load(a.bundle), l6t.L6Tone.load(a.l6t)
+        tone = b.get(a.bank, a.ch, a.tone); rep = t.apply_to(tone)
+        tone.name = os.path.splitext(os.path.basename(a.l6t))[0][:16]
+        print(tone.describe())
+        for k, v in rep.items():
+            if v: print(f"  [{k}]", v)
+        print("sha256", b.save(a.out, backup=False))
     elif a.cmd == "rename":
         b = Bundle.load(a.file); b.get(a.bank, a.ch, a.tone).name = a.name
         print("sha256", b.save(a.out, backup=False))

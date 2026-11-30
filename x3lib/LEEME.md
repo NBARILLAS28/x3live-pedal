@@ -8,6 +8,9 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
     python x3lib.py diff  a.x3m b.x3m                            # tones que cambian y bytes distintos
     python x3lib.py rename archivo.x3m 1 A 1 "MI TONE" -o nuevo.x3m
 
+    python x3lib.py l6t "Plush.l6t"                              # ver un .l6t (modelos, ON/OFF)
+    python x3lib.py import-l6t bundle.x3m "Plush.l6t" 2 D 1 -o nuevo.x3m   # copiar a 02D Tone 1
+
 ## Desde Python
     import x3lib as X
     b = X.Bundle.load("archivo.x3m")
@@ -26,5 +29,5 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
 ## Límites conocidos
 - Tags de Compresor (Threshold/Gain) y Send del FX Loop sin confirmar (marcados con "?").
 - Mapa de perillas de amps de bajo y pre-amps pendiente (se muestran como tags hex).
-- Aún no lee/escribe .l6t (formato FORM/LIST tipo IFF, ya decodificado en parte).
+- Importar .l6t es EXPERIMENTAL: los 8 .l6t de GearBox se decodifican bien (el amp coincide con su nombre interno), pero el resultado aún no se ha abierto en GearBox/pedalera. Faltan: módulo 0x20b id 2 (grupo 3, slot 3; no tiene bloque equivalente), parámetros enteros, y posición pre/post de mod/delay.
 - NO envía nada a la pedalera. Enviar un bundle (PUT) sigue sin probarse a propósito.
