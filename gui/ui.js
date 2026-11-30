@@ -9,7 +9,31 @@ function el(tag, props, ...kids) {
   for (const k of kids.flat()) if (k != null) e.append(k);
   return e;
 }
-const BLK_LABEL = { amp: "AMP", cab: "CAB", stomp: "STOMP", mod: "MOD", delay: "DELAY", reverb: "REVERB", gate: "GATE", comp: "COMP", eq: "EQ", wah: "WAH", vol: "VOL", fxloop: "FX LOOP" };
+// ---- Iconos propios (trazos simples, 32x32) y colores por tipo de bloque -------------------------
+const BLK = {
+  amp: ["#ef4444", "AMP"], cab: ["#f43f5e", "CAB"], stomp: ["#eab308", "STOMP"], wah: ["#84cc16", "WAH"], vol: ["#14b8a6", "VOL"],
+  mod: ["#22d3ee", "MOD"], delay: ["#4ade80", "DELAY"], reverb: ["#a78bfa", "REVERB"], gate: ["#94a3b8", "GATE"],
+  comp: ["#fb923c", "COMP"], eq: ["#60a5fa", "EQ"], fxloop: ["#f472b6", "FX LOOP"],
+};
+const ICON = {
+  amp: '<rect x="3.5" y="9" width="25" height="14" rx="2.5"/><circle cx="9" cy="16" r="1.7"/><circle cx="14.5" cy="16" r="1.7"/><circle cx="20" cy="16" r="1.7"/><path d="M24.5 13.5v5"/>',
+  cab: '<rect x="4" y="4" width="24" height="24" rx="3"/><circle cx="16" cy="16" r="8"/><circle cx="16" cy="16" r="2.6"/>',
+  stomp: '<rect x="9" y="3.5" width="14" height="25" rx="3"/><circle cx="16" cy="11" r="3"/><rect x="12" y="18.5" width="8" height="6" rx="1.2"/>',
+  wah: '<path d="M5 25.5l22-9v5l-22 8z"/><path d="M9 21l2.5-1"/><path d="M5 14c3-4 7-6 11-6"/>',
+  vol: '<path d="M6 27h20L22.5 8h-13z"/><path d="M16 12v10"/><path d="M13 15l3-3 3 3"/>',
+  mod: '<path d="M3 16c3-9 7-9 10 0s7 9 10 0 4-6 6-3"/>',
+  delay: '<circle cx="12" cy="16" r="6.5"/><path d="M12 12.5V16l2.4 1.6"/><path d="M21.5 9.5a9 9 0 010 13"/><path d="M25.5 6a14 14 0 010 20"/>',
+  reverb: '<path d="M16 3.5l11 6v13l-11 6-11-6v-13z"/><path d="M5 9.5l11 6 11-6M16 15.5v13"/>',
+  gate: '<path d="M3 21h7V10h6v11h6V10h7"/>',
+  comp: '<path d="M6 25V11M12 25V7M18 25v-9M24 25v-6"/><path d="M4 28h24"/>',
+  eq: '<path d="M8 5v22M16 5v22M24 5v22"/><rect x="5.5" y="10" width="5" height="4" rx="1" fill="currentColor"/><rect x="13.5" y="18" width="5" height="4" rx="1" fill="currentColor"/><rect x="21.5" y="13" width="5" height="4" rx="1" fill="currentColor"/>',
+  fxloop: '<path d="M5 11h19M19 6l5 5-5 5"/><path d="M27 22H8M13 17l-5 5 5 5"/>',
+};
+function icon(nm, size) {
+  const s = el("span", { style: "display:inline-flex;line-height:0" });
+  s.innerHTML = `<svg viewBox="0 0 32 32" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[nm]}</svg>`;
+  return s;
+}
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
 const S = { bundle: null, orig: null, fname: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
@@ -31,7 +55,7 @@ function status() {
   $("b-save").disabled = !S.bundle;
   $("b-l6t").disabled = !S.bundle || Tone.isEmpty(rec());
 }
-function touched(...idxs) {            // tras cualquier cambio: recalcula marcas y refresca la fila
+function touched(...idxs) {
   idxs.forEach(recalc);
   new Set(idxs.map((i) => i >> 1)).forEach(refreshRow);
   status();
@@ -45,9 +69,7 @@ function rowContent(ch) {
     Tone.dual(b) && !Tone.isEmpty(b) ? el("span", { class: "t2", text: "+" + Tone.name(b) }) : null,
     el("span", { class: "dot", text: dirty ? "●" : "" })];
 }
-function refreshRow(ch) {
-  const r = document.querySelector(`.row[data-ch="${ch}"]`); if (r) r.replaceChildren(...rowContent(ch));
-}
+function refreshRow(ch) { const r = document.querySelector(`.row[data-ch="${ch}"]`); if (r) r.replaceChildren(...rowContent(ch)); }
 function renderList() {
   const L = $("list"); L.replaceChildren(); if (!S.bundle) return;
   const q = S.q.trim().toLowerCase();
@@ -55,21 +77,49 @@ function renderList() {
     const names = [0, 1].map((t) => Tone.name(S.bundle.recs[ch * 2 + t]).toLowerCase());
     if (q && !names.some((n) => n.includes(q)) && !chLabel(ch).toLowerCase().includes(q)) continue;
     if (!q && ch % 4 === 0) L.append(el("div", { class: "bank", text: "BANCO " + (ch / 4 + 1) }));
-    L.append(el("div", { class: "row" + (ch === S.ch ? " sel" : ""), "data-ch": ch, onclick: () => selectCh(ch) }, rowContent(ch)));
+    L.append(el("div", { class: "row" + (ch === S.ch ? " sel" : ""), "data-ch": ch, "data-l": ch % 4, onclick: () => selectCh(ch) }, rowContent(ch)));
   }
 }
 function selectCh(ch) { S.ch = ch; S.tone = 0; S.blk = 0; document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", +r.dataset.ch === ch)); renderEdit(); status(); }
 
 // ---- Edición ------------------------------------------------------------------------------------
-function live(input, fn) {            // un solo punto de deshacer por gesto (arrastre/tecleo)
+function live(input, fn) {            // un solo punto de deshacer por gesto (tecleo)
   const idx = cur();
   input.addEventListener("input", () => { if (!input._s) { pushUndo([idx]); input._s = 1; } fn(input); touched(idx); });
   input.addEventListener("change", () => { input._s = 0; });
 }
-function act(fn, rerender = "edit") {   // acción puntual con deshacer
+function act(fn, rerender = true) {
   const idx = cur(); pushUndo([idx]); fn(rec()); touched(idx); if (rerender) renderEdit();
 }
-function knobLabel(tag, names) { return names[tag] || ((tag & 0xffff0000) >>> 0 === 0x3f100000 ? "Perilla " + (tag & 0xff) : "0x" + tag.toString(16)); }
+function knobLabel(tag, names) { return names[tag] || (((tag & 0xffff0000) >>> 0) === 0x3f100000 ? "Perilla " + (tag & 0xff) : "0x" + tag.toString(16)); }
+
+// perilla giratoria: arrastrar en vertical (Mayús = fino), rueda, flechas
+const A0 = 135, SWEEP = 270;
+const pt = (a, r) => [32 + r * Math.cos((a * Math.PI) / 180), 32 + r * Math.sin((a * Math.PI) / 180)];
+function arc(v) {
+  const e = A0 + SWEEP * v, [x0, y0] = pt(A0, 25), [x1, y1] = pt(e, 25);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A25 25 0 ${SWEEP * v > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function knob(label, v0, text, onStart, onChange) {
+  let v = Math.min(1, Math.max(0, v0));
+  const holder = el("div", { class: "ks" }), val = el("div", { class: "kv" }), wrap = el("div", { class: "kn", tabindex: 0, role: "slider", title: label }, el("div", { class: "kl", text: label }), holder, val);
+  holder.innerHTML = `<svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke-linecap="round"><path class="trk" stroke-width="5" d="${arc(1)}"/><path class="val" stroke-width="5"/><circle class="cap" cx="32" cy="32" r="17" stroke-width="2"/><line class="ptr" stroke-width="3"/></svg>`;
+  const pv = holder.querySelector(".val"), pp = holder.querySelector(".ptr");
+  const draw = () => {
+    pv.setAttribute("d", v > 0.002 ? arc(v) : ""); const [x0, y0] = pt(A0 + SWEEP * v, 6), [x1, y1] = pt(A0 + SWEEP * v, 15);
+    pp.setAttribute("x1", x0); pp.setAttribute("y1", y0); pp.setAttribute("x2", x1); pp.setAttribute("y2", y1);
+    val.textContent = text(v); wrap.setAttribute("aria-valuenow", Math.round(v * 100));
+  };
+  let started = false;
+  const set = (nv) => { nv = Math.fround(Math.min(1, Math.max(0, nv))); if (nv === v) return; if (!started) { started = true; onStart(); } v = nv; draw(); onChange(v); };
+  let y0 = 0, v00 = 0;
+  holder.addEventListener("pointerdown", (e) => { holder.setPointerCapture(e.pointerId); y0 = e.clientY; v00 = v; started = false; });
+  holder.addEventListener("pointermove", (e) => { if (holder.hasPointerCapture(e.pointerId)) set(v00 + ((y0 - e.clientY) / (e.shiftKey ? 700 : 170))); });
+  holder.addEventListener("pointerup", () => { started = false; });
+  holder.addEventListener("wheel", (e) => { e.preventDefault(); started = false; set(v - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.01)); }, { passive: false });
+  wrap.addEventListener("keydown", (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); started = false; set(v + d * (e.shiftKey ? 0.002 : 0.01)); } });
+  draw(); return wrap;
+}
 
 function renderEdit() {
   const E = $("edit"); E.replaceChildren();
@@ -80,52 +130,70 @@ function renderEdit() {
       "Tus respaldos de GearBox están en Documentos\\Line 6\\Tones\\GearBox."));
     return;
   }
-  const r = rec(), idx = cur();
-  const t1 = S.bundle.recs[S.ch * 2], t2 = S.bundle.recs[S.ch * 2 + 1];
-  // cabecera: nombre, pestañas, opciones del tone
-  const nameIn = el("input", { id: "tname", maxlength: 16, value: Tone.name(r), placeholder: "Nombre (16 máx.)" });
+  const r = rec(), t1 = S.bundle.recs[S.ch * 2], t2 = S.bundle.recs[S.ch * 2 + 1];
+  // barra del canal
+  const nameIn = el("input", { id: "tname", maxlength: 16, value: Tone.name(r), placeholder: "Nombre (16 máx.)", disabled: Tone.isEmpty(r) });
   live(nameIn, (i) => Tone.setName(rec(), i.value));
-  const tabs = el("div", { class: "tabs row2" }, [0, 1].map((t) => el("button", { class: S.tone === t ? "on" : "", onclick: () => { S.tone = t; S.blk = 0; renderEdit(); status(); },
-    text: `Tone ${t + 1}${Tone.isEmpty(S.bundle.recs[S.ch * 2 + t]) ? " (vacío)" : ""}` })));
-  E.append(el("div", { class: "bar" }, el("strong", { text: chLabel(S.ch) }), nameIn, tabs));
-  if (Tone.isEmpty(r)) { E.append(el("div", { class: "empty", text: "Este tone está vacío. Puedes importarle un .l6t o copiar un canal aquí." }), channelOps(), ); return; }
-
-  const tempo = el("input", { type: "number", min: 40, max: 240, step: 1, value: Math.round(Tone.tempo(r)), style: "width:70px" });
-  live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) Tone.setTempo(rec(), v); });
-  const fs = el("select", {}, Object.entries(DATA.footswitch).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.fs(r) })));
-  fs.onchange = () => act((x) => Tone.setFs(x, +fs.value), null);
-  const opts = el("div", { class: "bar" }, el("label", {}, "Tempo", tempo), el("label", {}, "Footswitch", fs));
-  if (S.tone === 0) {
-    const pc = el("select", {}, Object.entries(DATA.pedalControl).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.pedal(r) })));
-    pc.onchange = () => act((x) => Tone.setPedal(x, +pc.value), null);
-    opts.append(el("label", {}, "Pedal control", pc));
-  } else {
-    const dt = el("input", { type: "checkbox", checked: Tone.dual(r) });
-    dt.onchange = () => act((x) => Tone.setDual(x, dt.checked), null); refreshRow(S.ch);
-    opts.append(el("label", {}, dt, "Dual Tone"));
+  const top = el("div", { class: "top" }, el("span", { class: "badge", text: chLabel(S.ch) }), nameIn);
+  if (!Tone.isEmpty(r)) {
+    const tempo = el("input", { type: "number", min: 40, max: 240, step: 1, value: Math.round(Tone.tempo(r)) });
+    live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) Tone.setTempo(rec(), v); });
+    const fs = el("select", {}, Object.entries(DATA.footswitch).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.fs(r) })));
+    fs.onchange = () => act((x) => Tone.setFs(x, +fs.value), false);
+    top.append(el("label", { class: "pill" }, "♩ BPM", tempo), el("label", { class: "pill" }, "Footswitch", fs));
   }
-  E.append(opts);
-
-  // cadena de señal
-  const order = chainOrder(r), chain = el("div", { class: "chain" });
-  for (const g of [2, 3, 5]) {
-    const bl = order.filter((b) => b.group === g); if (!bl.length) continue;
-    chain.append(el("div", { class: "seg " + SEG[g][0] }, el("h4", { text: SEG[g][1] }),
-      el("div", { class: "cards" }, bl.map((b) => el("div", { class: "card" + (b.n === S.blk ? " sel" : "") + (b.on ? "" : " off"), onclick: () => { S.blk = b.n; renderEdit(); } },
-        el("div", { class: "k" }, el("span", { text: BLK_LABEL[b.nm] }),
-          el("span", { class: "pw", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
-            onclick: (ev) => { ev.stopPropagation(); act((x) => Blk.setOn(x, b.n, !b.on)); } })),
-        el("div", { class: "m", text: modelName(b.n, b.cat, b.id) }))))));
+  if (!Tone.isEmpty(t1)) {
+    const pc = el("select", {}, Object.entries(DATA.pedalControl).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.pedal(t1) })));
+    pc.onchange = () => { pushUndo([S.ch * 2]); Tone.setPedal(t1, +pc.value); touched(S.ch * 2); };
+    top.append(el("label", { class: "pill" }, "Pedal", pc));
   }
-  const odd = order.filter((b) => ![2, 3, 5].includes(b.group));
-  if (odd.length) chain.append(el("div", { class: "seg" }, el("h4", { text: "OTROS (grupo desconocido)" }), el("div", { class: "cards" }, odd.map((b) => el("div", { class: "card", onclick: () => { S.blk = b.n; renderEdit(); } }, el("div", { class: "k", text: BLK_LABEL[b.nm] }), el("div", { class: "m", text: modelName(b.n, b.cat, b.id) }))))));
-  E.append(chain, blockPanel(r), channelOps());
+  if (!Tone.isEmpty(t2)) {
+    const dt = el("input", { type: "checkbox", checked: Tone.dual(t2) });
+    dt.onchange = () => { pushUndo([S.ch * 2 + 1]); Tone.setDual(t2, dt.checked); touched(S.ch * 2 + 1); renderEdit(); };
+    top.append(el("label", { class: "pill" }, dt, "Dual Tone"));
+  }
+  E.append(top, lane(0), lane(1));
+  if (!Tone.isEmpty(r)) E.append(blockPanel(r));
+  E.append(channelOps());
+}
+
+function lane(t) {
+  const r = S.bundle.recs[S.ch * 2 + t], sel = S.tone === t;
+  const L = el("div", { class: "lane" + (sel ? " sel" : "") });
+  const dual = t === 1 && !Tone.dual(r);
+  const head = el("div", { class: "lhead", onclick: () => { if (!sel) { S.tone = t; S.blk = 0; renderEdit(); status(); } } }, el("b", { text: "TONE " + (t + 1) }),
+    el("span", { text: Tone.isEmpty(r) ? "vacío" : (Tone.name(r) || "sin nombre") }));
+  L.append(head);
+  if (Tone.isEmpty(r)) {
+    L.classList.add("dim");
+    L.append(el("div", { class: "lanenote" }, "Este tone está vacío.", el("button", { text: "Copiar el Tone " + (t ? 1 : 2) + " aquí", disabled: Tone.isEmpty(S.bundle.recs[S.ch * 2 + 1 - t]),
+      onclick: () => { const i = S.ch * 2 + t; pushUndo([i]); S.bundle.recs[i].set(S.bundle.recs[S.ch * 2 + 1 - t]); touched(i); renderList(); renderEdit(); } })));
+    return L;
+  }
+  if (dual) { L.classList.add("dim"); head.querySelector("span").textContent += " · Dual Tone apagado"; }
+  const chain = el("div", { class: "chain" }, el("div", { class: "io", text: "IN" }), el("div", { class: "wire" }));
+  const order = chainOrder(r);
+  const groups = [2, 3, 5].filter((g) => order.some((b) => b.group === g)); const odd = order.filter((b) => ![2, 3, 5].includes(b.group));
+  const mkGroup = (cls, label, list) => el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }), el("div", { class: "tiles" }, list.map((b) => tile(b, t))));
+  groups.forEach((g, i) => { if (i) chain.append(el("div", { class: "wire" })); chain.append(mkGroup(SEG[g][0], SEG[g][1], order.filter((b) => b.group === g))); });
+  if (odd.length) { chain.append(el("div", { class: "wire" }), mkGroup("", "OTROS", odd)); }
+  chain.append(el("div", { class: "wire" }), el("div", { class: "io", text: "OUT" }));
+  L.append(chain);
+  return L;
+}
+function tile(b, t) {
+  const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
+  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), style: `--bc:${c}`, title: `${lab}: ${modelName(b.n, b.cat, b.id)}`,
+    onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
+    el("div", { class: "tile" }, icon(b.nm, 30), el("span", { class: "led", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
+      onclick: (ev) => { ev.stopPropagation(); S.tone = t; const i = S.ch * 2 + t; pushUndo([i]); Blk.setOn(S.bundle.recs[i], b.n, !b.on); touched(i); renderEdit(); } })),
+    el("div", { class: "tcap", text: lab }));
+  return w;
 }
 
 function blockPanel(r) {
-  const n = S.blk, h = Blk.head(r, n), nm = DATA.blocks[n];
-  const P = el("div", { class: "panel" });
-  const on = el("input", { type: "checkbox", checked: h.on }); on.onchange = () => act((x) => Blk.setOn(x, n, on.checked));
+  const n = S.blk, h = Blk.head(r, n), nm = DATA.blocks[n], [color, lab] = BLK[nm], idx = cur();
+  const P = el("div", { class: "panel" + (nm === "amp" ? " amp-face" : ""), style: `--bc:${color}` });
   const opts = modelOptions(n);
   const sel = el("select", { class: "model", disabled: opts.length <= 1 });
   const key = h.cat + ":" + h.id; let found = false; const groups = {};
@@ -137,32 +205,39 @@ function blockPanel(r) {
   }
   if (!found) sel.prepend(el("option", { value: key, text: modelName(n, h.cat, h.id) + " (desconocido)", selected: true }));
   sel.onchange = () => { const [c, i] = sel.value.split(":").map(Number); act((x) => changeModel(x, n, c, i)); };
-  const head = el("div", { class: "row2" }, el("h3", { text: BLK_LABEL[nm] }), el("label", { class: "row2" }, on, "Encendido"), sel);
+  const pwr = el("button", { class: "pwr" + (h.on ? " on" : ""), title: h.on ? "Apagar" : "Encender", onclick: () => act((x) => Blk.setOn(x, n, !h.on)) });
+  pwr.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>';
+  const head = el("div", { class: "ph" }, el("div", { class: "pico" }, icon(nm, 28)), el("div", { class: "ptit" }, el("small", { text: lab + " · TONE " + (S.tone + 1) }), sel), pwr);
   if (POS[nm]) {
-    const isPre = h.group === 2;
-    const ps = el("select", {}, el("option", { value: "pre", text: "Antes del amp", selected: isPre }), el("option", { value: "post", text: "Después del amp", selected: !isPre }));
-    ps.onchange = () => act((x) => Blk.setPos(x, n, ...POS[nm][ps.value]));
-    head.append(ps);
+    const isPre = h.group === 2, setp = (k) => act((x) => Blk.setPos(x, n, ...POS[nm][k]));
+    head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
+      el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
   }
   P.append(head);
-  const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n), grid = el("div", { class: "grid" });
+  const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n);
   if (n === 0) params.sort((a, b) => a[0] - b[0]);       // amp: Bass, Mid, Treble, Drive, Presence, Volume
-  for (const [tag, val] of params) {
-    const label = knobLabel(tag, names), out = el("span", { class: "v", text: unitText(n, h.cat, label.replace("?", ""), val) });
-    const sl = el("input", { type: "range", min: 0, max: 1, step: 0.001, value: val });
-    live(sl, (i) => { const v = Math.fround(+i.value); Blk.setParam(rec(), n, tag, v); out.textContent = unitText(n, h.cat, label.replace("?", ""), v); });
-    grid.append(el("div", { class: "knob", title: "tag 0x" + tag.toString(16) }, el("span", { text: label }), sl, out));
+  if (nm === "cab") {
+    P.append(el("div", { class: "cabview" }, icon("cab", 56), "La cabina no tiene perillas editables en el archivo .x3m; solo se elige el modelo."));
+  } else if (!params.length) {
+    P.append(el("div", { class: "note", text: "Este bloque no tiene perillas editables." }));
+  } else {
+    const row = el("div", { class: "knobs" });
+    for (const [tag, val] of params) {
+      const label = knobLabel(tag, names), clean = label.replace("?", "");
+      row.append(knob(label, val, (v) => unitText(n, h.cat, clean, v), () => pushUndo([idx]),
+        (v) => { Blk.setParam(S.bundle.recs[idx], n, tag, v); touched(idx); }));
+    }
+    P.append(row);
   }
-  P.append(params.length ? grid : el("div", { class: "note", text: "Este bloque no tiene perillas editables." }));
-  const unk = Object.entries(names).filter(([t, v]) => String(v).endsWith("?")).length;
-  P.append(el("div", { class: "note" }, "Cambiar de modelo es experimental: conserva las perillas que coinciden y rellena las nuevas al 50 %. Valida en GearBox antes de enviarlo a la pedalera.", unk ? " Las perillas marcadas con «?» no están confirmadas." : ""));
+  const unk = Object.values(names).some((v) => String(v).endsWith("?"));
+  P.append(el("div", { class: "note" }, "Arrastra una perilla hacia arriba o abajo (Mayús = fino), o usa la rueda y las flechas. Cambiar de modelo es experimental: conserva las perillas que coinciden y rellena las nuevas al 50 %; valida en GearBox antes de enviarlo a la pedalera.", unk ? " Las perillas con «?» no están confirmadas." : ""));
   return P;
 }
 
 function channelOps() {
   const dest = el("select", {}, [...Array(128).keys()].map((c) => el("option", { value: c, text: chLabel(c) + "  " + (Tone.name(S.bundle.recs[c * 2]) || "(vacío)"), selected: c === (S.ch + 1) % 128 })));
   const doOp = (f) => { const d = +dest.value; if (d === S.ch) return; const a = [S.ch * 2, S.ch * 2 + 1], b = [d * 2, d * 2 + 1]; pushUndo([...a, ...b]); f(a, b); touched(...a, ...b); renderList(); renderEdit(); };
-  return el("div", { class: "panel", style: "margin-top:12px" }, el("h3", { text: `Canal ${chLabel(S.ch)} (par Tone 1 + Tone 2)` }),
+  return el("details", {}, el("summary", { text: `ACCIONES DEL CANAL ${chLabel(S.ch)} (Tone 1 + Tone 2)` }),
     el("div", { class: "row2" }, "Con el canal:", dest,
       el("button", { text: "Copiar aquí → ese canal", onclick: () => doOp((a, b) => a.forEach((x, k) => S.bundle.recs[b[k]].set(S.bundle.recs[x]))) }),
       el("button", { text: "Intercambiar", onclick: () => doOp((a, b) => a.forEach((x, k) => { const t = S.bundle.recs[x].slice(); S.bundle.recs[x].set(S.bundle.recs[b[k]]); S.bundle.recs[b[k]].set(t); })) }),
