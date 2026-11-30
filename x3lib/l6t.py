@@ -113,6 +113,10 @@ class L6Tone:
             seen.add(blk)
             b = tone.block(blk)
             b.cat, b.id, b.on = m.cat if m.cat != 0x20b else 523, m.id, m.on
+            # posición en la cadena: el .x3m guarda slot en base+4 y grupo en base+6 (grupo 2 = antes del amp,
+            # 3 = amp/cab/EQ, 5 = después). Es lo que decide el interruptor PRE/POST de Mod/Delay/Reverb/Vol.
+            struct.pack_into("<HH", tone.raw, b.base + 4, m.slot, 0)
+            struct.pack_into("<H", tone.raw, b.base + 6, m.group)
             allowed = self._allowed_tags(m)
             fl = {}
             for t, f, v in m.params:

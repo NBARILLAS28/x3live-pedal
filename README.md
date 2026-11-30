@@ -5,8 +5,8 @@ Editor propio para la **Line 6 POD X3 Live** (Windows 11 ahora, Mac después). E
 ## Estado
 - **Fase 1 (hecha): `x3lib`** — leer, editar y escribir bundles `.x3m` offline (sin USB, sin dependencias). Ver [`x3lib/LEEME.md`](x3lib/LEEME.md).
   Verificado con 19 bundles de GearBox: releer y reescribir da bytes idénticos.
-- **Fase 1b (experimental): `.l6t`** — lectura verificada (8/8 presets) e importación a un tone del `.x3m`.
-- **Pendiente:** validar la importación en GearBox/pedalera, interfaz gráfica (cadena de señal, biblioteca), y la Fase 2 (edición en vivo por USB con el protocolo ya decodificado).
+- **Fase 1b: `.l6t`** — lectura verificada (8/8 presets) e importación a un tone del `.x3m`, validada abriendo el resultado en GearBox con la pedalera conectada.
+- **Pendiente:** interfaz gráfica (cadena de señal, biblioteca), y la Fase 2 (edición en vivo por USB con el protocolo ya decodificado).
 
 ## Uso rápido
     python x3lib/x3lib.py list  "POD X3.x3m"
