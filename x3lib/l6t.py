@@ -157,7 +157,7 @@ def _tone_parms(raw):
             (0x3f200018, 0, 0), (0x3f20001e, 0, u(85)), (0x3f20001f, 1, z(fl(60))), (0x3f200020, 0, u(87)),
             (0x3f200021, 0, 6), (0x3f200022, 0, u(86)), (0x3f200023, 0, 0x3f010001), (0x3f200024, 0, u(54)),
             (0x3f200025, 1, fl(96)), (0x3f200026, 1, 0.0), (0x3f200027, 0, 0)]
-_PINF = bytes.fromhex("0000000200080003") + bytes(68)
+_PINF = bytes.fromhex("00000002000c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001150000")      # versión de formato que escribe GearBox 3.72
 
 
 def _chunk(tag, body):
@@ -208,10 +208,8 @@ def export_tone(tone, date=None):
     amp = tone.block("amp")
     tbl = {2: D.AMPS_GTR, 3: D.AMPS_BASS, 4: D.PREAMPS}.get(amp.cat, {})
     u16 = lambda s: s.encode("utf-16-be")
-    unfo = _list(b"UNFO", [_chunk(b"IPUS", u16("SC")), _chunk(b"IPUP", u16("Bridge")),
-                           _chunk(b"IDAT", u16(str(int(date or time.time())))),
-                           _chunk(b"IAMP", u16(tbl.get(amp.id, ""))), _chunk(b"IAUT", u16("Line 6")),
-                           _chunk(b"IAPP", u16("GearBox")), _chunk(b"IAPV", u16("2.00.1"))])
-    patc = _list(b"PATC", [_modl(0x3e70, 0, 1, 0, True, tparms)] + [m[3] for m in mods] + [unfo])
-    body = b"L6PA" + _chunk(b"PINF", _PINF) + patc
+    unfo = _list(b"UNFO", [_chunk(b"IDAT", u16(str(int(date or time.time())))), _chunk(b"IAMP", u16(tbl.get(amp.id, ""))),
+                           _chunk(b"IAPP", u16("GearBox")), _chunk(b"IAPV", u16("3.72"))])
+    patc = _list(b"PATC", [_modl(0x3e70, 2, 1, 0, True, tparms)] + [m[3] for m in mods])
+    body = b"L6PA" + _chunk(b"PINF", _PINF) + patc + unfo
     return b"FORM" + struct.pack(">I", len(body)) + body
