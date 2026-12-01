@@ -134,3 +134,69 @@ class L6Tone:
                 tone.block(blk).on = False; report["absent_blocks_off"].append(blk)
         if self.tempo: tone.tempo = self.tempo
         return report
+
+
+# ---- exportar un tone .x3m -> .l6t -------------------------------------------------------------
+# El .x3m no guarda todo lo que trae un .l6t (parámetros enteros, tags 3f20xxxx, módulo 0x20b id 2, asignación de
+# footswitch/pedal del tone). Esos campos se rellenan con valores neutros tomados de los .l6t de fábrica de Line 6.
+# Los parámetros del .x3m (modelos, ON/OFF, posición, perillas, tempo) se copian tal cual.
+_EXTRA_INT = {512: (0x3f100003, 0x3f100004, 0x3f100005), 522: (0x3f100003, 0x3f100004, 0x3f100005),
+              514: (0x3f200000, 0x3f100004), 515: (0x3f200000, 0x3f100004),
+              524: (0x3f100008, 0x3f100009, 0x3f10000a, 0x3f10000b)}
+# MODL del tone (valores de "Plush"): solo el tempo (tag 0x3f200001) sale del .x3m
+_TONE_PARMS = [(0x3f200017, 1, 0x3f23468d), (0x3f200018, 0, 0), (0x3f20001a, 1, 0), (0x3f200019, 1, 0),
+               (0x3f200007, 0, 0), (0x3f200006, 0, 0), (0x3f200001, 1, None), (0x3f200004, 0, 0x11),
+               (0x3f200016, 0, 0), (0x3f200009, 0, 0x13), (0x3f20000a, 0, 0x7f), (0x3f20000b, 0, 0),
+               (0x3f20000c, 0, 0x7f), (0x3f20000d, 0, 0x7f), (0x3f20000e, 0, 1), (0x3f20000f, 0, 0),
+               (0x3f200010, 0, 0), (0x3f200011, 0, 0), (0x3f200012, 0, 0), (0x3f200013, 0, 0),
+               (0x3f200014, 0, 0), (0x3f200015, 0, 0)]
+_PINF = bytes.fromhex("0000000200080003") + bytes(68)
+
+
+def _chunk(tag, body):
+    return tag + struct.pack(">I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
+
+
+def _list(kind, children):
+    body = kind + b"".join(children)
+    return b"LIST" + struct.pack(">I", len(body)) + body
+
+
+def _modl(cat, id_, group, slot, on, params):
+    ch = [_chunk(b"MINF", struct.pack(">6H", cat, id_, group, slot, 0, 1 if on else 0))]
+    for t, fl, v in params:
+        raw = struct.pack(">f", v) if fl == 1 else struct.pack(">I", v)
+        ch.append(_chunk(b"PARM", struct.pack(">II", t, fl) + raw))
+    return _list(b"MODL", ch)
+
+
+def export_tone(tone, date=None):
+    """Convierte un x3lib.Tone en los bytes de un .l6t."""
+    import time
+    mods = []
+    for n, nm in enumerate(D.BLOCKS):
+        b = tone.block(n)
+        slot = struct.unpack_from("<H", tone.raw, b.base + 4)[0]
+        group = struct.unpack_from("<H", tone.raw, b.base + 6)[0]
+        if nm == "fxloop" and not (b.cat == D.CAT_MISC and b.id == 10): continue
+        if b.cat == 0 and b.id == 0 and nm != "amp": continue
+        ps = [(t, 1, float(f)) for t, f in b.params().items()]
+        have = {t for t, _, _ in ps}
+        ps += [(t, 0, 0) for t in _EXTRA_INT.get(b.cat, ()) if t not in have]
+        if b.cat in (258, 259) and not ps: ps = [(0x3f000000, 0, 1)]
+        mods.append((group, slot, n, _modl(b.cat, b.id, group, slot, b.on, ps)))
+        if nm == "cab":      # módulo 0x20b id 2 (grupo 3, slot 3): sin bloque equivalente en el .x3m
+            mods.append((3, 3, 99, _modl(0x20b, 2, 3, 3, True, [(0x3f100000, 1, 0.2361)])))
+    rank = {2: 0, 3: 1, 5: 2}
+    mods.sort(key=lambda m: (rank.get(m[0], 9), m[1], m[2]))
+    tparms = [(t, fl, tone.tempo if v is None else v) for t, fl, v in _TONE_PARMS]
+    amp = tone.block("amp")
+    tbl = {2: D.AMPS_GTR, 3: D.AMPS_BASS, 4: D.PREAMPS}.get(amp.cat, {})
+    u16 = lambda s: s.encode("utf-16-be")
+    unfo = _list(b"UNFO", [_chunk(b"IPUS", u16("SC")), _chunk(b"IPUP", u16("Bridge")),
+                           _chunk(b"IDAT", u16(str(int(date or time.time())))),
+                           _chunk(b"IAMP", u16(tbl.get(amp.id, ""))), _chunk(b"IAUT", u16("Line 6")),
+                           _chunk(b"IAPP", u16("GearBox")), _chunk(b"IAPV", u16("2.00.1"))])
+    patc = _list(b"PATC", [_modl(0x3e70, 0, 1, 0, True, tparms)] + [m[3] for m in mods] + [unfo])
+    body = b"L6PA" + _chunk(b"PINF", _PINF) + patc
+    return b"FORM" + struct.pack(">I", len(body)) + body

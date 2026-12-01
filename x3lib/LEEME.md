@@ -10,6 +10,7 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
 
     python x3lib.py l6t "Plush.l6t"                              # ver un .l6t (modelos, ON/OFF)
     python x3lib.py import-l6t bundle.x3m "Plush.l6t" 2 D 1 -o nuevo.x3m   # copiar a 02D Tone 1
+    python x3lib.py export-l6t bundle.x3m 1 A 1 -o NERY.l6t               # guardar 01A Tone 1 como .l6t (ver límites)
 
 ## Desde Python
     import x3lib as X
@@ -31,3 +32,5 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
 - Perillas de amps de bajo (Bass, Lo Mid, Hi Mid, Drive, Treble, Volume) y pre-amps (Drive, Volume, 4 bandas Freq+Gain, 2 interruptores de forma) mapeadas y validadas en GearBox el 2026-11-30.
 - Importar .l6t: VALIDADO en GearBox con la pedalera conectada (2026-11-30): Plush, British Metal y Treadplate se ven idénticos al .l6t (modelos, ON/OFF, perillas, valores de chorus/delay/reverb y posición PRE/POST). Sigue sin tener bloque equivalente el módulo 0x20b id 2 (grupo 3, slot 3) y los parámetros enteros (flag 0).
 - NO envía nada a la pedalera. Enviar un bundle (PUT) sigue sin probarse a propósito.
+
+- Exportar .x3m → .l6t (`export-l6t`): copia modelos, ON/OFF, posición, perillas y tempo; rellena con valores neutros lo que el .x3m no guarda (enteros, tags 3f20xxxx, asignación footswitch/pedal del tone, módulo 0x20b id 2). `tests/test_export_l6t.py` comprueba que los 256 tones exportados releen idénticos. Apertura en GearBox: pendiente de validar.

@@ -208,6 +208,9 @@ def _cli(argv):
     p = sub.add_parser("import-l6t", help="copiar un .l6t a un tone de un .x3m")
     p.add_argument("bundle"); p.add_argument("l6t"); p.add_argument("bank", type=int); p.add_argument("ch")
     p.add_argument("tone", type=int); p.add_argument("-o", "--out", required=True)
+    p = sub.add_parser("export-l6t", help="guardar un tone de un .x3m como .l6t")
+    p.add_argument("bundle"); p.add_argument("bank", type=int); p.add_argument("ch"); p.add_argument("tone", type=int)
+    p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "list":
         for l in Bundle.load(a.file).listing(): print(l)
@@ -228,6 +231,12 @@ def _cli(argv):
         for k, v in rep.items():
             if v: print(f"  [{k}]", v)
         print("sha256", b.save(a.out, backup=False))
+    elif a.cmd == "export-l6t":
+        import l6t
+        t = Bundle.load(a.bundle).get(a.bank, a.ch, a.tone)
+        data = l6t.export_tone(t)
+        with open(a.out, "wb") as f: f.write(data)
+        print(f"{a.out}: {len(data)} bytes  ({t.name})")
     elif a.cmd == "rename":
         b = Bundle.load(a.file); b.get(a.bank, a.ch, a.tone).name = a.name
         print("sha256", b.save(a.out, backup=False))
