@@ -98,6 +98,7 @@ class Block:
     def knob_names(self):
         if self.n == 0 and self.cat in (D.CAT_AMP_GTR, D.CAT_AMP_BASS, D.CAT_PREAMP):
             tbl = {D.CAT_AMP_GTR: D.KNOB_GTR, D.CAT_AMP_BASS: D.KNOB_BASS, D.CAT_PREAMP: D.KNOB_PRE}[self.cat]
+            if self.cat == D.CAT_PREAMP and self.id not in (1, 4): tbl = D.KNOB_PRE_OTHER.get(self.id, {})
             return {0x3f100000 + k: v for k, v in tbl.items()}
         return D.EFFECTS.get((self.cat, self.id), ("", {}))[1] if self.n > 1 else {}
 

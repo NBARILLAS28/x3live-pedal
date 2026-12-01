@@ -37,3 +37,20 @@ if (p.length) { const [t, v] = p[0]; C.Blk.setParam(b.recs[0], 0, t, 0.123); C.B
 C.Blk.setOn(b.recs[0], 0, !C.Blk.head(b.recs[0], 0).on); C.Blk.setOn(b.recs[0], 0, !C.Blk.head(b.recs[0], 0).on);
 console.log(bad ? `${bad} FALLAS` : "TODO OK");
 process.exit(bad ? 1 : 0);
+
+// 3) cambio de modelo de amp: bajo, pre-amps (tags por modelo) y nombres de perillas
+{
+  const b = new C.Bundle(fs.readFileSync(base)), t = b.tones[0], r = t.raw || t;   // tone 01A-T1
+  const rec = (t.raw || t);
+  C.changeModel(rec, 0, 3, 8);
+  let p = C.Blk.params(rec, 0).map((x) => x[0] & 0xff).sort((a, c) => a - c);
+  ok(p.join() === "0,1,2,3,4,5", "bajo: tags 0-5");
+  ok(C.knobNames(0, 3, 8)[0x3f100003] === "Drive", "bajo: nombre Drive");
+  C.changeModel(rec, 0, 4, 2);
+  p = C.Blk.params(rec, 0).map((x) => x[0] & 0xff).sort((a, c) => a - c);
+  ok(p.join() === "3,5,6,7,8,9,10,11", "preamp 2: 8 tags");
+  C.changeModel(rec, 0, 4, 4);
+  p = C.Blk.params(rec, 0).map((x) => x[0] & 0xff).sort((a, c) => a - c);
+  ok(p.join() === "0,1,2,3,4,5,6,7,8,9,10,11", "preamp 4: 12 tags");
+  ok(C.knobNames(0, 4, 4)[0x3f100001] === "Gain 1", "preamp 4: Gain 1");
+}

@@ -19,6 +19,8 @@ def build_data():
         "knobGtr": {str(0x3f100000 + k): v for k, v in D.KNOB_GTR.items()},
         "knobBass": {str(0x3f100000 + k): v for k, v in D.KNOB_BASS.items()},
         "knobPre": {str(0x3f100000 + k): v for k, v in D.KNOB_PRE.items()},
+        "knobPreOther": {str(i): {str(0x3f100000 + k): v for k, v in d.items()} for i, d in D.KNOB_PRE_OTHER.items()},
+        "preTags": {str(i): [0x3f100000 + k for k in t] for i, t in D.PRE_TAGS.items()},
         "effects": eff,
         "pedalControl": tbl(D.PEDAL_CONTROL), "footswitch": tbl(D.FOOTSWITCH),
     }
