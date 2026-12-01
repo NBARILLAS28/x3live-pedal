@@ -94,7 +94,7 @@ function modelName(n, cat, id) {
   return e ? e[0] : `cat${cat} id${id}`;
 }
 function knobNames(n, cat, id) {          // { tag: nombre }
-  if (n === 0 && cat === 2) return DATA.knobGtr;
+  if (n === 0) return { 2: DATA.knobGtr, 3: DATA.knobBass, 4: DATA.knobPre }[cat] || {};
   if (n > 1) { const e = DATA.effects[effKey(cat, id)]; return e ? e[1] : {}; }
   return {};
 }
@@ -129,9 +129,10 @@ function changeModel(rec, n, cat, id) {
   if (n === 1) return;                                  // la cabina no tiene perillas conocidas
   let names = knobNames(n, cat, id);
   let tags = Object.keys(names).map(Number).filter((t) => !String(names[t]).endsWith("?"));
-  if (n === 0 && cat !== 2) tags = old.size ? [...old.keys()] : [0, 1, 2, 3, 4, 5].map((k) => TAG0 + k);
+  if (n === 0 && ![2, 3, 4].includes(cat)) tags = old.size ? [...old.keys()] : [0, 1, 2, 3, 4, 5].map((k) => TAG0 + k);
   tags.sort(knobOrder);
-  Blk.setParams(rec, n, tags.map((t) => [t, old.has(t) ? old.get(t) : (names[t] === "Max Vol" ? 1.0 : 0.5)]));
+  const dflt = (t) => (names[t] === "Max Vol" ? 1.0 : /^Shape/.test(names[t] || "") ? 0.0 : 0.5);
+  Blk.setParams(rec, n, tags.map((t) => [t, old.has(t) ? old.get(t) : dflt(t)]));
 }
 function chainOrder(rec) {                // bloques ordenados (grupo, slot) para dibujar la cadena
   const rank = { 2: 0, 3: 1, 5: 2 };

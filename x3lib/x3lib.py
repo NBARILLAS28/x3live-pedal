@@ -96,8 +96,9 @@ class Block:
         return D.EFFECTS.get((c, i), (f"cat{c} id{i}", {}))[0]
 
     def knob_names(self):
-        if self.n == 0 and self.cat == D.CAT_AMP_GTR:
-            return {0x3f100000 + k: v for k, v in D.KNOB_GTR.items()}
+        if self.n == 0 and self.cat in (D.CAT_AMP_GTR, D.CAT_AMP_BASS, D.CAT_PREAMP):
+            tbl = {D.CAT_AMP_GTR: D.KNOB_GTR, D.CAT_AMP_BASS: D.KNOB_BASS, D.CAT_PREAMP: D.KNOB_PRE}[self.cat]
+            return {0x3f100000 + k: v for k, v in tbl.items()}
         return D.EFFECTS.get((self.cat, self.id), ("", {}))[1] if self.n > 1 else {}
 
     def describe(self):

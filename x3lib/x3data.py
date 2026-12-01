@@ -39,6 +39,12 @@ AMPS_GTR = {
 }
 # tag bajo (0x3f10_000N) -> perilla, guitarra (verificado en id 1)
 KNOB_GTR = {0: "Bass", 1: "Mid", 2: "Treble", 3: "Drive", 4: "Presence", 5: "Volume"}
+# amps de bajo (cat 3): 6 perillas, validado en GearBox con 3 modelos (2026-11-30)
+KNOB_BASS = {0: "Bass", 1: "Lo Mid", 2: "Hi Mid", 3: "Drive", 4: "Treble", 5: "Volume"}
+# pre-amps (cat 4): Drive, Volume y 4 bandas (Freq + Gain); 2 interruptores de forma en las bandas 1 y 4
+# (bandas 1-3 confirmadas moviendo cada tag en GearBox; banda 4 = tags restantes 10/11)
+KNOB_PRE = {0: "Freq 1", 1: "Gain 1", 2: "Shape 1", 3: "Drive", 4: "Shape 4", 5: "Volume",
+            6: "Freq 2", 7: "Gain 2", 8: "Freq 3", 9: "Gain 3", 10: "Freq 4", 11: "Gain 4"}
 
 AMPS_BASS = {i + 1: n for i, n in enumerate([
     "Line 6 Tube Preamp", "Classic Jazz", "Brit Invader", "Super Thor", "Frankenstein", "Ebony Lux",

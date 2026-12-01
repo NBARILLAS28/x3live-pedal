@@ -17,6 +17,8 @@ def build_data():
         "ampsGtr": tbl(D.AMPS_GTR), "ampsBass": tbl(D.AMPS_BASS), "preamps": tbl(D.PREAMPS),
         "cabsGtr": tbl(D.CABS_GTR), "cabsBass": tbl(D.CABS_BASS),
         "knobGtr": {str(0x3f100000 + k): v for k, v in D.KNOB_GTR.items()},
+        "knobBass": {str(0x3f100000 + k): v for k, v in D.KNOB_BASS.items()},
+        "knobPre": {str(0x3f100000 + k): v for k, v in D.KNOB_PRE.items()},
         "effects": eff,
         "pedalControl": tbl(D.PEDAL_CONTROL), "footswitch": tbl(D.FOOTSWITCH),
     }

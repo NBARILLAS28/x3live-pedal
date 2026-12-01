@@ -28,6 +28,6 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
 
 ## Límites conocidos
 - Tags de Compresor (Threshold/Gain) y Send del FX Loop sin confirmar (marcados con "?").
-- Mapa de perillas de amps de bajo y pre-amps pendiente (se muestran como tags hex).
+- Perillas de amps de bajo (Bass, Lo Mid, Hi Mid, Drive, Treble, Volume) y pre-amps (Drive, Volume, 4 bandas Freq+Gain, 2 interruptores de forma) mapeadas y validadas en GearBox el 2026-11-30.
 - Importar .l6t: VALIDADO en GearBox con la pedalera conectada (2026-11-30): Plush, British Metal y Treadplate se ven idénticos al .l6t (modelos, ON/OFF, perillas, valores de chorus/delay/reverb y posición PRE/POST). Sigue sin tener bloque equivalente el módulo 0x20b id 2 (grupo 3, slot 3) y los parámetros enteros (flag 0).
 - NO envía nada a la pedalera. Enviar un bundle (PUT) sigue sin probarse a propósito.
