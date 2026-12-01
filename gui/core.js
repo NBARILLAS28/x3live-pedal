@@ -133,7 +133,7 @@ function changeModel(rec, n, cat, id) {
   if (n === 0 && cat === 4 && DATA.preTags[id]) tags = DATA.preTags[id].slice();
   else if (n === 0 && ![2, 3].includes(cat)) tags = old.size ? [...old.keys()] : [0, 1, 2, 3, 4, 5].map((k) => TAG0 + k);
   tags.sort(knobOrder);
-  const dflt = (t) => (names[t] === "Max Vol" ? 1.0 : /^Shape/.test(names[t] || "") ? 0.0 : 0.5);
+  const dflt = (t) => (names[t] === "Max Vol" ? 1.0 : /^Shape|x10$|x5$/.test(names[t] || "") ? 0.0 : 0.5);
   Blk.setParams(rec, n, tags.map((t) => [t, old.has(t) ? old.get(t) : dflt(t)]));
 }
 function chainOrder(rec) {                // bloques ordenados (grupo, slot) para dibujar la cadena

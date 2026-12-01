@@ -53,4 +53,11 @@ process.exit(bad ? 1 : 0);
   p = C.Blk.params(rec, 0).map((x) => x[0] & 0xff).sort((a, c) => a - c);
   ok(p.join() === "0,1,2,3,4,5,6,7,8,9,10,11", "preamp 4: 12 tags");
   ok(C.knobNames(0, 4, 4)[0x3f100001] === "Gain 1", "preamp 4: Gain 1");
+  ok(C.knobNames(0, 4, 2)[0x3f100008] === "Lo Gain" && C.knobNames(0, 4, 3)[0x3f10000b] === "Hi Shelf", "preamp 2/3: nombres");
+  ok(C.knobNames(0, 4, 5)[0x3f100002] === "Bass" && C.knobNames(0, 4, 6)[0x3f10000b] === "Treble", "preamp 5/6: nombres");
+  C.changeModel(rec, 0, 4, 5);
+  p = C.Blk.params(rec, 0);
+  ok(p.length === 12, "preamp 5: 12 tags");
+  const v = (tg) => p.find((x) => (x[0] & 0xff) === tg)[1];
+  ok(v(6) === 0 && v(9) === 0 && v(2) === 0.5, "preamp 5: botones x10/x5 en 0, resto 0.5");
 }
