@@ -30,6 +30,7 @@ main{flex:1;display:flex;min-height:0}
 #libp{flex:1;display:flex;flex-direction:column;min-height:0}
 #libp[hidden]{display:none}
 .lbar{display:flex;gap:6px;padding:10px 10px 0}.lbar button{flex:1;font-size:12px;padding:6px 4px}
+#ldest{padding:8px 12px 0;font-size:11px;color:var(--acc)}
 #llist{flex:1;overflow:auto;padding-bottom:10px}
 .litem{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}
 .litem .li{flex:1;min-width:0}.litem .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}

@@ -50,6 +50,21 @@ console.log("import .l6t:", n, "de", l6t.length);
   ok(t0.mods.length > 5, "reimportar export");
 }
 
+// 2c) subdivisión del delay (medida en GearBox: exp_nery3 = Quarter, sub_8th = 8th con el mismo tone)
+{
+  const fx = path.join(__dirname, "fixtures"), q = path.join(fx, "exp_nery3.l6t"), e = path.join(fx, "sub_8th.l6t");
+  if (q && e) {
+    const b2 = new C.Bundle(fs.readFileSync(base)), r = b2.recs[0];
+    const tq = new C.L6Tone(fs.readFileSync(q)); tq.applyTo(r);
+    ok(C.Tone.delayNote(r) === 6, "importar: Quarter = 6");
+    const te = new C.L6Tone(fs.readFileSync(e)), want = te.mods.find((m) => m.cat === 0x202).params.find((p) => p[0] === 0x3f100000)[2];
+    C.Tone.setDelayNote(r, 9); ok(C.syncDelayTime(r), "sync delay"); const got = new Map(C.Blk.params(r, 4)).get(0x3f100000);
+    ok(Math.abs(got - want) < 1e-3, `Time 8th: JS ${got} vs GearBox ${want}`);
+    new C.L6Tone(fs.readFileSync(e)).applyTo(r); ok(C.Tone.delayNote(r) === 9, "importar: 8th = 9");
+    console.log("subdivisión del delay: OK con GearBox (Quarter 6, 8th 9)");
+  }
+}
+
 // 3) ediciones básicas: cambiar una perilla y volver al valor original deja los bytes iguales
 const b = new C.Bundle(fs.readFileSync(base)), orig = b.recs[0].slice();
 const p = C.Blk.params(b.recs[0], 0);

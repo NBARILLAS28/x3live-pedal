@@ -40,7 +40,11 @@ def main():
     out = os.path.join(gui, "x3live-editor.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
-    print("OK", out, len(html), "bytes")
+    pub = os.path.join(ROOT, "public")                      # carpeta que publica Cloudflare Workers (assets estáticos)
+    os.makedirs(pub, exist_ok=True)
+    with open(os.path.join(pub, "index.html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    print("OK", out, len(html), "bytes (copia en public/index.html)")
 
 
 if __name__ == "__main__":

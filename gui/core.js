@@ -43,7 +43,18 @@ const Tone = {
   pedal(rec) { return rec[54]; }, setPedal(rec, v) { rec[54] = v; },
   fs(rec) { return rec[87]; }, setFs(rec, v) { rec[87] = v; },
   tempo(rec) { return rdv(rec).getFloat32(56, true); }, setTempo(rec, v) { rdv(rec).setFloat32(56, v, true); },
+  delayNote(rec) { return rec[81]; }, setDelayNote(rec, v) { rec[81] = v; },
 };
+// Subdivisión del delay (byte 81; medido en GearBox 3.72): índice -> [nombre, pulsos]. 0 = Off (Time en ms).
+const DELAY_NOTES = [["Off", 0], ["Whole", 4], ["Half (dot)", 3], ["Half", 2], ["Half (3)", 4 / 3], ["Quarter (dot)", 1.5], ["Quarter", 1],
+  ["Quarter (3)", 2 / 3], ["8th (dot)", 0.75], ["8th", 0.5], ["8th (3)", 1 / 3], ["16th (dot)", 0.375], ["16th", 0.25], ["16th (3)", 1 / 6]];
+// Con una nota, GearBox fija Time = 60000/BPM x pulsos (20-2000 ms). Devuelve true si cambió el Time.
+function syncDelayTime(rec) {
+  const n = rec[81], d = DATA.blocks.indexOf("delay"), h = Blk.head(rec, d);
+  if (!(n >= 1 && n < DELAY_NOTES.length) || h.cat !== 514 || !Blk.params(rec, d).some((p) => p[0] === TAG0)) return false;
+  const ms = Math.min(2000, Math.max(20, 60000 / Tone.tempo(rec) * DELAY_NOTES[n][1]));
+  Blk.setParam(rec, d, TAG0, Math.fround((ms - 20) / 1980)); return true;
+}
 
 // ---- Bloques ------------------------------------------------------------------------------------
 const Blk = {
@@ -217,7 +228,8 @@ class L6Tone {
       Blk.setIdCat(rec, n, cat, mid); Blk.setOn(rec, n, m.on); Blk.setPos(rec, n, m.group, m.slot);
       const allowed = L6Tone.allowed(m), fl = new Map();
       for (const [t, f, val] of m.params) {
-        if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
+        if (f !== 1 && m.cat === 0x202 && t === 0x3f200000 && val < DELAY_NOTES.length) rec[81] = val;      // subdivisión del delay
+        else if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
         else if (allowed.has(t)) fl.set(t, f32(val));
         else rep.dropped.push(`${blk} 0x${t.toString(16)}=${val.toFixed(3)}`);
       }
@@ -294,5 +306,5 @@ function exportL6t(rec, date) {
   return l6Concat([l6Ascii("FORM"), l6U32(body.length), body]);
 }
 
-if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, modelName, knobNames, modelOptions, changeModel,
+if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
   chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };

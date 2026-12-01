@@ -36,6 +36,7 @@ main{flex:1;display:flex;min-height:0}
 #libp{flex:1;display:flex;flex-direction:column;min-height:0}
 #libp[hidden]{display:none}
 .lbar{display:flex;gap:6px;padding:10px 10px 0}.lbar button{flex:1;font-size:12px;padding:6px 4px}
+#ldest{padding:8px 12px 0;font-size:11px;color:var(--acc)}
 #llist{flex:1;overflow:auto;padding-bottom:10px}
 .litem{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}
 .litem .li{flex:1;min-width:0}.litem .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
@@ -140,6 +141,7 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
     <div id="list"></div>
     <div id="libp" hidden>
       <div class="lbar"><button id="l-add" class="pri">Agregar .l6t…</button><button id="l-cur" disabled title="Exporta el tone actual y lo guarda en la biblioteca">Guardar tone actual</button></div>
+      <div id="ldest"></div>
       <input id="lq" type="search" placeholder="Buscar en la biblioteca…">
       <div id="llist"></div>
       <div id="lmsg"></div>
@@ -195,7 +197,18 @@ const Tone = {
   pedal(rec) { return rec[54]; }, setPedal(rec, v) { rec[54] = v; },
   fs(rec) { return rec[87]; }, setFs(rec, v) { rec[87] = v; },
   tempo(rec) { return rdv(rec).getFloat32(56, true); }, setTempo(rec, v) { rdv(rec).setFloat32(56, v, true); },
+  delayNote(rec) { return rec[81]; }, setDelayNote(rec, v) { rec[81] = v; },
 };
+// Subdivisión del delay (byte 81; medido en GearBox 3.72): índice -> [nombre, pulsos]. 0 = Off (Time en ms).
+const DELAY_NOTES = [["Off", 0], ["Whole", 4], ["Half (dot)", 3], ["Half", 2], ["Half (3)", 4 / 3], ["Quarter (dot)", 1.5], ["Quarter", 1],
+  ["Quarter (3)", 2 / 3], ["8th (dot)", 0.75], ["8th", 0.5], ["8th (3)", 1 / 3], ["16th (dot)", 0.375], ["16th", 0.25], ["16th (3)", 1 / 6]];
+// Con una nota, GearBox fija Time = 60000/BPM x pulsos (20-2000 ms). Devuelve true si cambió el Time.
+function syncDelayTime(rec) {
+  const n = rec[81], d = DATA.blocks.indexOf("delay"), h = Blk.head(rec, d);
+  if (!(n >= 1 && n < DELAY_NOTES.length) || h.cat !== 514 || !Blk.params(rec, d).some((p) => p[0] === TAG0)) return false;
+  const ms = Math.min(2000, Math.max(20, 60000 / Tone.tempo(rec) * DELAY_NOTES[n][1]));
+  Blk.setParam(rec, d, TAG0, Math.fround((ms - 20) / 1980)); return true;
+}
 
 // ---- Bloques ------------------------------------------------------------------------------------
 const Blk = {
@@ -369,7 +382,8 @@ class L6Tone {
       Blk.setIdCat(rec, n, cat, mid); Blk.setOn(rec, n, m.on); Blk.setPos(rec, n, m.group, m.slot);
       const allowed = L6Tone.allowed(m), fl = new Map();
       for (const [t, f, val] of m.params) {
-        if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
+        if (f !== 1 && m.cat === 0x202 && t === 0x3f200000 && val < DELAY_NOTES.length) rec[81] = val;      // subdivisión del delay
+        else if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
         else if (allowed.has(t)) fl.set(t, f32(val));
         else rep.dropped.push(`${blk} 0x${t.toString(16)}=${val.toFixed(3)}`);
       }
@@ -446,7 +460,7 @@ function exportL6t(rec, date) {
   return l6Concat([l6Ascii("FORM"), l6U32(body.length), body]);
 }
 
-if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, modelName, knobNames, modelOptions, changeModel,
+if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
   chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
 
 // ui.js — interfaz. Usa core.js (sin DOM). No envía nada a la pedalera: solo lee/escribe archivos .x3m locales.
@@ -592,7 +606,8 @@ function renderEdit() {
   const top = el("div", { class: "top" }, el("span", { class: "badge", text: chLabel(S.ch) }), nameIn);
   if (!Tone.isEmpty(r)) {
     const tempo = el("input", { type: "number", min: 40, max: 240, step: 1, value: Math.round(Tone.tempo(r)) });
-    live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) Tone.setTempo(rec(), v); });
+    live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) { Tone.setTempo(rec(), v); syncDelayTime(rec()); } });
+    tempo.addEventListener("change", () => { if (rec()[81] > 0) renderEdit(); });      // con nota en el delay, el Time depende del BPM
     const fs = el("select", {}, Object.entries(DATA.footswitch).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.fs(r) })));
     fs.onchange = () => act((x) => Tone.setFs(x, +fs.value), false);
     top.append(el("label", { class: "pill" }, "♩ BPM", tempo), el("label", { class: "pill" }, "Footswitch", fs));
@@ -689,6 +704,11 @@ function blockPanel(r) {
     head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
       el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
   }
+  if (nm === "delay" && h.cat === 514) {            // subdivisión (nota) del delay: byte 81 del tone
+    const sd = el("select", {}, DELAY_NOTES.map(([name], k) => el("option", { value: k, text: name, selected: k === Tone.delayNote(r) })));
+    sd.onchange = () => act((x) => { Tone.setDelayNote(x, +sd.value); syncDelayTime(x); });
+    head.append(el("label", { class: "pill", title: "Con una nota (no Off), el Time sale del BPM del tone, igual que en GearBox" }, "♩ Subdivisión", sd));
+  }
   P.append(head);
   const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n);
   params.sort((a, b) => knobOrder(a[0], b[0]));          // amp: Bass, Mid, Treble…; efectos: Time/Speed…, Mix al final
@@ -779,7 +799,8 @@ async function addLib(files) {
   setTab("l"); if (bad.length) showDlg("No se pudieron leer", bad);
 }
 function applyLib(it) {
-  if (!S.bundle || Tone.isEmpty(rec())) return;
+  if (!S.bundle) { $("lmsg").textContent = "Primero abre un .x3m con el botón «Abrir .x3m» (arriba)."; return; }
+  if (Tone.isEmpty(rec())) { $("lmsg").textContent = `${chLabel(S.ch)} Tone ${S.tone + 1} está vacío: elige en la lista un canal que tenga un tone.`; return; }
   const idx = cur(); pushUndo([idx]); const rep = it.t.applyTo(rec()); Tone.setName(rec(), it.name.slice(0, 16));
   touched(idx); renderEdit(); LIB.rep = { title: `${it.name} → ${chLabel(S.ch)} Tone ${S.tone + 1}`, lines: reportLines(rep) };
   const n = LIB.rep.lines.length; $("lmsg").replaceChildren(`Aplicado «${it.name}» → ${chLabel(S.ch)} Tone ${S.tone + 1}. `,
@@ -792,10 +813,11 @@ function renderLib() {
   if (!list.length) L.append(el("div", { class: "lempty" }, LIB.items.length ? "Sin resultados." : "Aún no hay tones .l6t aquí.", el("br"),
     "Agrega archivos con «Agregar .l6t…» o arrástralos a la ventana (se pueden varios a la vez)."));
   const can = LIB.can = !!S.bundle && !Tone.isEmpty(rec());
+  $("ldest").textContent = !S.bundle ? "Destino: ninguno (abre un .x3m primero)" : can ? `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} «${Tone.name(rec())}»` : `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} (vacío; elige otro canal)`;
   for (const it of list) {
     const sub = [it.t.ampName, it.t.tempo ? Math.round(it.t.tempo) + " BPM" : "", it.t.mods.length + " módulos"].filter(Boolean).join(" · ");
     L.append(el("div", { class: "litem" }, el("div", { class: "li", title: it.name }, el("div", { class: "ln", text: it.name }), el("div", { class: "ls", text: sub })),
-      el("button", { class: "pri", text: "Aplicar", disabled: !can, title: can ? `Escribe este tone en ${chLabel(S.ch)} Tone ${S.tone + 1}` : "Abre un .x3m y elige un tone con contenido", onclick: () => applyLib(it) }),
+      el("button", { class: "pri", text: "Aplicar", title: can ? `Escribe este tone en ${chLabel(S.ch)} Tone ${S.tone + 1}` : "Primero abre un .x3m y elige un tone con contenido", onclick: () => applyLib(it) }),
       el("button", { text: "↓", title: "Descargar este .l6t", onclick: () => download(it.bytes, it.name + ".l6t") }),
       el("button", { text: "✕", title: "Quitar de la biblioteca", onclick: () => { LIB.items.splice(LIB.items.indexOf(it), 1); renderLib(); } })));
   }

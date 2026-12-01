@@ -121,7 +121,8 @@ class L6Tone:
             allowed = self._allowed_tags(m)
             fl = {}
             for t, f, v in m.params:
-                if f != 1: report["int_params"].append((blk, hex(t), v))
+                if f != 1 and m.cat == 0x202 and t == 0x3f200000 and v < len(D.DELAY_NOTES): tone.raw[81] = v      # subdivisión del delay
+                elif f != 1: report["int_params"].append((blk, hex(t), v))
                 elif t in allowed: fl[t] = float(v)
                 else: report["dropped"].append((blk, hex(t), round(v, 4)))
             # tags conocidos del modelo que el .l6t no trae: valor por defecto (Max Vol = 1, resto 0.5)
