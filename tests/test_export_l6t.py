@@ -22,7 +22,7 @@ for i, t in enumerate(b.tones):
         pos = (struct.unpack_from("<H", t.raw, a.base + 4)[0], struct.unpack_from("<H", t.raw, a.base + 6)[0])
         fl = {tg: round(v, 5) for tg, f, v in m.params if f == 1}
         orig = {tg: round(v, 5) for tg, v in a.params().items()}
-        if (m.cat, m.id, m.on, (m.slot, m.group)) != (a.cat, a.id, a.on, pos) or fl != orig:
+        if (m.cat, 0 if m.cat == 0x207 else m.id, m.on, (m.slot, m.group)) != (a.cat, a.id, a.on, pos) or fl != orig:
             bad += 1; print("DIFIERE", X.label(i), t.name, nm)
     if abs(r.tempo - t.tempo) > 1e-3: bad += 1; print("tempo", X.label(i))
 print("tones exportados:", n, "| diferencias:", bad)

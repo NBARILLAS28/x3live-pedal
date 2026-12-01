@@ -202,7 +202,7 @@ class L6Tone {
     if (m.cat === 2) return new Set(Object.keys(DATA.knobGtr).map(Number));
     if (m.cat === 3 || m.cat === 4) return new Set([...Array(12).keys()].map((k) => TAG0 + k));
     if (m.cat === 0x102 || m.cat === 0x103) return new Set();
-    const e = DATA.effects[effKey(m.cat === 0x20b ? 523 : m.cat, m.id)];
+    const e = DATA.effects[effKey(m.cat === 0x20b ? 523 : m.cat, m.cat === 0x207 ? 0 : m.id)];
     return new Set(e ? Object.keys(e[1]).map(Number) : []);
   }
   // Escribe el .l6t sobre un registro de tone (Uint8Array de 2048 bytes). Devuelve el informe de lo no mapeado.
@@ -213,15 +213,15 @@ class L6Tone {
       const blk = L6Tone.blockOf(m);
       if (!blk || seen.has(blk)) { rep.unmapped.push(`cat 0x${m.cat.toString(16)} id ${m.id} grupo ${m.group} slot ${m.slot}`); continue; }
       seen.add(blk);
-      const n = DATA.blocks.indexOf(blk), cat = m.cat !== 0x20b ? m.cat : 523;
-      Blk.setIdCat(rec, n, cat, m.id); Blk.setOn(rec, n, m.on); Blk.setPos(rec, n, m.group, m.slot);
+      const n = DATA.blocks.indexOf(blk), cat = m.cat !== 0x20b ? m.cat : 523, mid = m.cat === 0x207 ? 0 : m.id;  // GearBox nuevo: Volume Pedal id 3; el .x3m usa 0
+      Blk.setIdCat(rec, n, cat, mid); Blk.setOn(rec, n, m.on); Blk.setPos(rec, n, m.group, m.slot);
       const allowed = L6Tone.allowed(m), fl = new Map();
       for (const [t, f, val] of m.params) {
         if (f !== 1) rep.intParams.push(`${blk} 0x${t.toString(16)}=${val}`);
         else if (allowed.has(t)) fl.set(t, f32(val));
         else rep.dropped.push(`${blk} 0x${t.toString(16)}=${val.toFixed(3)}`);
       }
-      const e = DATA.effects[effKey(cat, m.id)];
+      const e = DATA.effects[effKey(cat, mid)];
       if (e) for (const [t, nm] of Object.entries(e[1])) {
         const tn = +t;
         if (!fl.has(tn) && !nm.endsWith("?")) { fl.set(tn, nm === "Max Vol" ? 1.0 : 0.5); rep.filled.push(`${blk} ${nm}`); }

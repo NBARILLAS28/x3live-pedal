@@ -94,7 +94,7 @@ class L6Tone:
         if m.cat in (3, 4): return {0x3f100000 + k for k in range(12)}
         if m.cat in (0x102, 0x103): return set()
         cat = 523 if m.cat == 0x20b else m.cat
-        return set(D.EFFECTS.get((cat, m.id), ("", {}))[1])
+        return set(D.EFFECTS.get((cat, 0 if m.cat == 0x207 else m.id), ("", {}))[1])
 
     # ---- conversión a un tone .x3m ------------------------------------------------------
     def apply_to(self, tone):
@@ -112,7 +112,8 @@ class L6Tone:
                 continue
             seen.add(blk)
             b = tone.block(blk)
-            b.cat, b.id, b.on = m.cat if m.cat != 0x20b else 523, m.id, m.on
+            mid = 0 if m.cat == 0x207 else m.id          # GearBox nuevo guarda el Volume Pedal con id 3; el .x3m usa 0
+            b.cat, b.id, b.on = m.cat if m.cat != 0x20b else 523, mid, m.on
             # posición en la cadena: el .x3m guarda slot en base+4 y grupo en base+6 (grupo 2 = antes del amp,
             # 3 = amp/cab/EQ, 5 = después). Es lo que decide el interruptor PRE/POST de Mod/Delay/Reverb/Vol.
             struct.pack_into("<HH", tone.raw, b.base + 4, m.slot, 0)
@@ -124,7 +125,7 @@ class L6Tone:
                 elif t in allowed: fl[t] = float(v)
                 else: report["dropped"].append((blk, hex(t), round(v, 4)))
             # tags conocidos del modelo que el .l6t no trae: valor por defecto (Max Vol = 1, resto 0.5)
-            for t, nm in D.EFFECTS.get((523 if m.cat == 0x20b else m.cat, m.id), ("", {}))[1].items():
+            for t, nm in D.EFFECTS.get((523 if m.cat == 0x20b else m.cat, mid), ("", {}))[1].items():
                 if t not in fl and not nm.endswith("?"):
                     fl[t] = 1.0 if nm == "Max Vol" else 0.5; report.setdefault("filled", []).append((blk, nm))
             keep = fl
@@ -141,15 +142,21 @@ class L6Tone:
 # footswitch/pedal del tone). Esos campos se rellenan con valores neutros tomados de los .l6t de fábrica de Line 6.
 # Los parámetros del .x3m (modelos, ON/OFF, posición, perillas, tempo) se copian tal cual.
 _EXTRA_INT = {512: (0x3f100003, 0x3f100004, 0x3f100005), 522: (0x3f100003, 0x3f100004, 0x3f100005),
-              514: (0x3f200000, 0x3f100004), 515: (0x3f200000, 0x3f100004),
-              524: (0x3f100008, 0x3f100009, 0x3f10000a, 0x3f10000b)}
-# MODL del tone (valores de "Plush"): solo el tempo (tag 0x3f200001) sale del .x3m
-_TONE_PARMS = [(0x3f200017, 1, 0x3f23468d), (0x3f200018, 0, 0), (0x3f20001a, 1, 0), (0x3f200019, 1, 0),
-               (0x3f200007, 0, 0), (0x3f200006, 0, 0), (0x3f200001, 1, None), (0x3f200004, 0, 0x11),
-               (0x3f200016, 0, 0), (0x3f200009, 0, 0x13), (0x3f20000a, 0, 0x7f), (0x3f20000b, 0, 0),
-               (0x3f20000c, 0, 0x7f), (0x3f20000d, 0, 0x7f), (0x3f20000e, 0, 1), (0x3f20000f, 0, 0),
-               (0x3f200010, 0, 0), (0x3f200011, 0, 0), (0x3f200012, 0, 0), (0x3f200013, 0, 0),
-               (0x3f200014, 0, 0), (0x3f200015, 0, 0)]
+              514: (0x3f200000,), 515: (0x3f200000,)}
+# Campos del tone que SÍ salen del .x3m (verificados comparando con tones guardados por GearBox, 2026-11-30):
+#   float @56 tempo -> 3f200001 | float @60 -> 3f20001f | float @96 -> 3f200025 | float @100 -> 3f200017
+#   byte 54 pedal control -> 3f200024 | byte 85 -> 3f20001e | byte 87 footswitch -> 3f200020 | byte 86 -> 3f200022
+#   float @68 -> módulo 0x20b id 2 (3f100000) | byte 82 -> entero de la cabina | byte 81 -> entero del delay (3f200000)
+#   bytes 40,41 -> módulo 0x20b id 12 (3f200009/a) | bytes 43-45 -> id 13 (3f20000b/c/d) | bytes 46-48 -> id 14 (3f20000e/f/10)
+# El resto (3f200021, 3f200023, 3f200006...) lleva el valor constante que escribe GearBox.
+def _tone_parms(raw):
+    u = lambda o: raw[o]
+    fl = lambda o: struct.unpack_from("<f", raw, o)[0]
+    z = lambda x: 0.0 if abs(x) < 1e-6 else x
+    return [(0x3f200001, 1, fl(56)), (0x3f200006, 0, 0), (0x3f200016, 0, 0), (0x3f200017, 1, fl(100)),
+            (0x3f200018, 0, 0), (0x3f20001e, 0, u(85)), (0x3f20001f, 1, z(fl(60))), (0x3f200020, 0, u(87)),
+            (0x3f200021, 0, 6), (0x3f200022, 0, u(86)), (0x3f200023, 0, 0x3f010001), (0x3f200024, 0, u(54)),
+            (0x3f200025, 1, fl(96)), (0x3f200026, 1, 0.0), (0x3f200027, 0, 0)]
 _PINF = bytes.fromhex("0000000200080003") + bytes(68)
 
 
@@ -183,13 +190,21 @@ def export_tone(tone, date=None):
         ps = [(t, 1, float(f)) for t, f in b.params().items()]
         have = {t for t, _, _ in ps}
         ps += [(t, 0, 0) for t in _EXTRA_INT.get(b.cat, ()) if t not in have]
-        if b.cat in (258, 259) and not ps: ps = [(0x3f000000, 0, 1)]
-        mods.append((group, slot, n, _modl(b.cat, b.id, group, slot, b.on, ps)))
+        if b.cat in (258, 259) and not ps: ps = [(0x3f000000, 0, tone.raw[82])]
+        if b.cat == 514: ps = [(t, fl, tone.raw[81] if t == 0x3f200000 else v) for t, fl, v in ps]
+        mid = 3 if b.cat == 519 else b.id        # GearBox actual guarda el Volume Pedal con id 3
+        mods.append((group, slot, n, _modl(b.cat, mid, group, slot, b.on, ps)))
         if nm == "cab":      # módulo 0x20b id 2 (grupo 3, slot 3): sin bloque equivalente en el .x3m
-            mods.append((3, 3, 99, _modl(0x20b, 2, 3, 3, True, [(0x3f100000, 1, 0.2361)])))
+            mods.append((3, 3, 99, _modl(0x20b, 2, 3, 3, True,
+                                         [(0x3f100000, 1, struct.unpack_from("<f", tone.raw, 68)[0])])))
+    r = tone.raw
+    for i, (mid, tags, vals) in enumerate(((12, (9, 10), (r[40], r[41])), (13, (11, 12, 13), (r[43], r[44], r[45])),
+                                           (14, (14, 15, 16, 17), (r[46], r[47], r[48], 0)))):
+        mods.append((2, 13 + i, 98, _modl(0x20b, mid, 2, 13 + i, True,
+                                          [(0x3f200000 + t, 0, v) for t, v in zip(tags, vals)])))
     rank = {2: 0, 3: 1, 5: 2}
     mods.sort(key=lambda m: (rank.get(m[0], 9), m[1], m[2]))
-    tparms = [(t, fl, tone.tempo if v is None else v) for t, fl, v in _TONE_PARMS]
+    tparms = _tone_parms(tone.raw)
     amp = tone.block("amp")
     tbl = {2: D.AMPS_GTR, 3: D.AMPS_BASS, 4: D.PREAMPS}.get(amp.cat, {})
     u16 = lambda s: s.encode("utf-16-be")

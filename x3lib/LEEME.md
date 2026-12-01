@@ -35,3 +35,5 @@ Requiere Python 3.9+. Sin dependencias. No usa USB: solo lee/escribe archivos.
 - NO envía nada a la pedalera. Enviar un bundle (PUT) sigue sin probarse a propósito.
 
 - Exportar .x3m → .l6t (`export-l6t`): copia modelos, ON/OFF, posición, perillas y tempo; rellena con valores neutros lo que el .x3m no guarda (enteros, tags 3f20xxxx, asignación footswitch/pedal del tone, módulo 0x20b id 2). `tests/test_export_l6t.py` comprueba que los 256 tones exportados releen idénticos. Apertura en GearBox: pendiente de validar.
+
+- Exportación .l6t (2026-11-30): el nivel del tone ahora usa el formato que escribe GearBox actual (comparado con tones guardados por GearBox: `Tones\GearBox\User\nery_gb.l6t`, `ct_gb.l6t`). Del .x3m salen: float@56 tempo, @60, @96, @100, byte 54 (pedal control), 85, 86, 87 (footswitch), float@68 (módulo 0x20b id 2), byte 82 (entero de la cabina), byte 81 (entero del delay), bytes 40-48 (módulos 0x20b ids 12/13/14). Volume Pedal se escribe con id 3 (el .x3m usa 0; el importador acepta ambos).
