@@ -1,0 +1,7 @@
+{
+  // Publica el editor (un solo HTML) como sitio estático en Cloudflare Workers.
+  // Se regenera con: python3 tools/build_gui.py  (copia gui/x3live-editor.html a public/index.html)
+  "name": "x3live-editor",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public" }
+}
