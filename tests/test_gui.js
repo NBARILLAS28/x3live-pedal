@@ -30,6 +30,26 @@ for (const f of l6t) {                                   // 2) importar .l6t: JS
 }
 console.log("import .l6t:", n, "de", l6t.length);
 
+
+// 2b) exportar .l6t: JS == Python byte a byte (fecha fija) para todos los tones del bundle base
+{
+  const pyc = "import sys,hashlib;sys.path.insert(0,sys.argv[1]);import x3lib as X,l6t as L\n" +
+    "b=X.Bundle.load(sys.argv[2])\n" +
+    "for i,t in enumerate(b.tones):\n" +
+    "    if t.raw[0]: print(i,hashlib.sha256(L.export_tone(t,date=1700000000)).hexdigest())";
+  const out = cp.execFileSync(py, ["-c", pyc, path.join(__dirname, "../x3lib"), base], { encoding: "utf8" }).trim().split("\n");
+  const bb = new C.Bundle(fs.readFileSync(base));
+  let k = 0;
+  for (const line of out) {
+    const [i, h] = line.split(" ");
+    ok(sha(C.exportL6t(bb.recs[+i], 1700000000)) === h, "export l6t tone " + i); k++;
+  }
+  console.log("export .l6t JS==Python:", k, "tones");
+  // y el JS se vuelve a importar igual
+  const t0 = new C.L6Tone(C.exportL6t(bb.recs[0], 1700000000));
+  ok(t0.mods.length > 5, "reimportar export");
+}
+
 // 3) ediciones básicas: cambiar una perilla y volver al valor original deja los bytes iguales
 const b = new C.Bundle(fs.readFileSync(base)), orig = b.recs[0].slice();
 const p = C.Blk.params(b.recs[0], 0);

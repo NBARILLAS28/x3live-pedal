@@ -36,6 +36,7 @@ function icon(nm, size) {
 }
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
+const LIB = { items: [], tab: "b", q: "", rep: null };
 const S = { bundle: null, orig: null, fname: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
 const cur = () => S.ch * 2 + S.tone;
 const rec = () => S.bundle.recs[cur()];
@@ -54,6 +55,9 @@ function status() {
   $("b-revert").disabled = !S.bundle || !S.dirty.has(cur());
   $("b-save").disabled = !S.bundle;
   $("b-l6t").disabled = !S.bundle || Tone.isEmpty(rec());
+  $("b-exp").disabled = !S.bundle || Tone.isEmpty(rec());
+  $("l-cur").disabled = $("b-exp").disabled;
+  const can = !$("b-exp").disabled; if (LIB.tab === "l" && LIB.can !== can) renderLib();
 }
 function touched(...idxs) {
   idxs.forEach(recalc);
@@ -157,6 +161,7 @@ function renderEdit() {
   E.append(channelOps());
 }
 
+const D_ = { drag: null };     // bloque que se está arrastrando
 function lane(t) {
   const r = S.bundle.recs[S.ch * 2 + t], sel = S.tone === t;
   const L = el("div", { class: "lane" + (sel ? " sel" : "") });
@@ -173,9 +178,23 @@ function lane(t) {
   if (dual) { L.classList.add("dim"); head.querySelector("span").textContent += " · Dual Tone apagado"; }
   const chain = el("div", { class: "chain" }, el("div", { class: "io", text: "IN" }), el("div", { class: "wire" }));
   const order = chainOrder(r);
-  const groups = [2, 3, 5].filter((g) => order.some((b) => b.group === g)); const odd = order.filter((b) => ![2, 3, 5].includes(b.group));
-  const mkGroup = (cls, label, list) => el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }), el("div", { class: "tiles" }, list.map((b) => tile(b, t))));
-  groups.forEach((g, i) => { if (i) chain.append(el("div", { class: "wire" })); chain.append(mkGroup(SEG[g][0], SEG[g][1], order.filter((b) => b.group === g))); });
+  const groups = [2, 3, 5]; const odd = order.filter((b) => !groups.includes(b.group));
+  const mkGroup = (cls, label, list, g) => {
+    const grp = el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }),
+      el("div", { class: "tiles" + (list.length ? "" : " empty") }, list.length ? list.map((b) => tile(b, t)) : "suelta aquí"));
+    if (g === 2 || g === 5) {          // zona de destino: arrastrar Mod/Delay/Reverb/Vol/FX Loop entre ANTES y DESPUÉS del amp
+      const ok = () => D_.drag && D_.drag.t === t && D_.drag.group !== g;
+      grp.addEventListener("dragover", (e) => { if (ok()) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; grp.classList.add("over"); } });
+      grp.addEventListener("dragleave", (e) => { if (!grp.contains(e.relatedTarget)) grp.classList.remove("over"); });
+      grp.addEventListener("drop", (e) => {
+        grp.classList.remove("over"); if (!ok()) return; e.preventDefault(); e.stopPropagation();
+        const { n, nm } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
+        act((x) => Blk.setPos(x, n, ...POS[nm][g === 2 ? "pre" : "post"]));
+      });
+    }
+    return grp;
+  };
+  groups.forEach((g, i) => { if (i) chain.append(el("div", { class: "wire" })); chain.append(mkGroup(SEG[g][0], SEG[g][1], order.filter((b) => b.group === g), g)); });
   if (odd.length) { chain.append(el("div", { class: "wire" }), mkGroup("", "OTROS", odd)); }
   chain.append(el("div", { class: "wire" }), el("div", { class: "io", text: "OUT" }));
   L.append(chain);
@@ -183,11 +202,17 @@ function lane(t) {
 }
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
-  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), style: `--bc:${c}`, title: `${lab}: ${modelName(b.n, b.cat, b.id)}`,
+  const mov = !!POS[b.nm] && (b.group === 2 || b.group === 5);
+  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), style: `--bc:${c}`, draggable: mov ? "true" : false,
+    title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para moverlo antes/después del amp" : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
     el("div", { class: "tile" }, icon(b.nm, 30), el("span", { class: "led", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
       onclick: (ev) => { ev.stopPropagation(); S.tone = t; const i = S.ch * 2 + t; pushUndo([i]); Blk.setOn(S.bundle.recs[i], b.n, !b.on); touched(i); renderEdit(); } })),
     el("div", { class: "tcap", text: lab }));
+  if (mov) {
+    w.addEventListener("dragstart", (e) => { D_.drag = { t, n: b.n, nm: b.nm, group: b.group }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.nm); w.classList.add("dragging"); });
+    w.addEventListener("dragend", () => { D_.drag = null; w.classList.remove("dragging"); document.querySelectorAll(".grp.over").forEach((g) => g.classList.remove("over")); });
+  }
   return w;
 }
 
@@ -259,18 +284,75 @@ function openX3m(file) {
     $("list").querySelector(".row.sel")?.scrollIntoView({ block: "center" });
   });
 }
+function reportLines(rep) {
+  const L = []; const add = (k, a) => a.length && L.push(k + ":\n  " + a.join("\n  "));
+  add("Módulos sin equivalente en el .x3m (no copiados)", rep.unmapped); add("Parámetros enteros del .l6t (no copiados)", rep.intParams);
+  add("Parámetros sin destino en el .x3m (descartados)", rep.dropped); add("Perillas que el .l6t no traía (valor por defecto)", rep.filled);
+  add("Bloques ausentes del .l6t (quedaron apagados)", rep.absentOff);
+  return L;
+}
 function importL6t(file) {
   file.arrayBuffer().then((buf) => {
     let t; try { t = new L6Tone(buf); } catch (e) { showDlg("No se pudo leer el .l6t", [e.message]); return; }
     const idx = cur(); pushUndo([idx]);
     const rep = t.applyTo(rec()); Tone.setName(rec(), file.name.replace(/\.l6t$/i, "").slice(0, 16));
     touched(idx); renderEdit();
-    const L = []; const add = (k, a) => a.length && L.push(k + ":\n  " + a.join("\n  "));
-    add("Módulos sin equivalente en el .x3m (no copiados)", rep.unmapped); add("Parámetros enteros del .l6t (no copiados)", rep.intParams);
-    add("Parámetros sin destino en el .x3m (descartados)", rep.dropped); add("Perillas que el .l6t no traía (valor por defecto)", rep.filled);
-    add("Bloques ausentes del .l6t (quedaron apagados)", rep.absentOff);
+    const L = reportLines(rep);
     showDlg(`Importado: ${file.name} → ${chLabel(S.ch)} Tone ${S.tone + 1}`, L.length ? L : ["Todo se copió sin diferencias."]);
   });
+}
+function download(bytes, name) {
+  const a = el("a", { href: URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" })), download: name });
+  document.body.append(a); a.click(); a.remove();
+}
+const safeName = (s) => (s || "").replace(/[\\/:*?"<>|]/g, "_").trim();
+function exportTone() {
+  const r = rec(); if (!S.bundle || Tone.isEmpty(r)) return;
+  const name = (safeName(Tone.name(r)) || chLabel(S.ch)) + ".l6t";
+  download(exportL6t(r), name);
+  showDlg("Tone exportado", [`${name}\n(en tu carpeta de Descargas)`,
+    `Es ${chLabel(S.ch)} Tone ${S.tone + 1}. Para abrirlo en GearBox: ventana del editor → File → Tone 1 → Open…\nNo se envía nada a la pedalera ni se modifica el .x3m abierto.`]);
+}
+
+// ---- Biblioteca de tones .l6t (en memoria; se pierde al cerrar la página) -----------------------
+function setTab(t) {
+  LIB.tab = t; $("tab-b").classList.toggle("on", t === "b"); $("tab-l").classList.toggle("on", t === "l");
+  $("q").hidden = $("list").hidden = t === "l"; $("libp").hidden = t !== "l"; if (t === "l") renderLib();
+}
+async function addLib(files) {
+  const bad = [];
+  for (const f of files) {
+    try { const bytes = new Uint8Array(await f.arrayBuffer()); LIB.items.push({ name: f.name.replace(/\.l6t$/i, ""), bytes, t: new L6Tone(bytes) }); }
+    catch (e) { bad.push(f.name + ": " + e.message); }
+  }
+  setTab("l"); if (bad.length) showDlg("No se pudieron leer", bad);
+}
+function applyLib(it) {
+  if (!S.bundle || Tone.isEmpty(rec())) return;
+  const idx = cur(); pushUndo([idx]); const rep = it.t.applyTo(rec()); Tone.setName(rec(), it.name.slice(0, 16));
+  touched(idx); renderEdit(); LIB.rep = { title: `${it.name} → ${chLabel(S.ch)} Tone ${S.tone + 1}`, lines: reportLines(rep) };
+  const n = LIB.rep.lines.length; $("lmsg").replaceChildren(`Aplicado «${it.name}» → ${chLabel(S.ch)} Tone ${S.tone + 1}. `,
+    n ? el("a", { href: "#", text: `Ver avisos (${n})`, onclick: (e) => { e.preventDefault(); showDlg(LIB.rep.title, LIB.rep.lines); } }) : "Sin diferencias.", " Ctrl+Z lo deshace.");
+}
+function renderLib() {
+  $("lcount").textContent = LIB.items.length ? "(" + LIB.items.length + ")" : "";
+  const L = $("llist"), q = LIB.q.trim().toLowerCase(); L.replaceChildren();
+  const list = LIB.items.filter((it) => !q || it.name.toLowerCase().includes(q) || (it.t.ampName || "").toLowerCase().includes(q));
+  if (!list.length) L.append(el("div", { class: "lempty" }, LIB.items.length ? "Sin resultados." : "Aún no hay tones .l6t aquí.", el("br"),
+    "Agrega archivos con «Agregar .l6t…» o arrástralos a la ventana (se pueden varios a la vez)."));
+  const can = LIB.can = !!S.bundle && !Tone.isEmpty(rec());
+  for (const it of list) {
+    const sub = [it.t.ampName, it.t.tempo ? Math.round(it.t.tempo) + " BPM" : "", it.t.mods.length + " módulos"].filter(Boolean).join(" · ");
+    L.append(el("div", { class: "litem" }, el("div", { class: "li", title: it.name }, el("div", { class: "ln", text: it.name }), el("div", { class: "ls", text: sub })),
+      el("button", { class: "pri", text: "Aplicar", disabled: !can, title: can ? `Escribe este tone en ${chLabel(S.ch)} Tone ${S.tone + 1}` : "Abre un .x3m y elige un tone con contenido", onclick: () => applyLib(it) }),
+      el("button", { text: "↓", title: "Descargar este .l6t", onclick: () => download(it.bytes, it.name + ".l6t") }),
+      el("button", { text: "✕", title: "Quitar de la biblioteca", onclick: () => { LIB.items.splice(LIB.items.indexOf(it), 1); renderLib(); } })));
+  }
+}
+function libFromCurrent() {
+  const r = rec(); if (!S.bundle || Tone.isEmpty(r)) return;
+  const bytes = exportL6t(r), name = safeName(Tone.name(r)) || chLabel(S.ch);
+  LIB.items.push({ name, bytes, t: new L6Tone(bytes) }); renderLib(); $("lmsg").textContent = `«${name}» guardado en la biblioteca.`;
 }
 function save() {
   const blob = new Blob([S.bundle.toBytes()], { type: "application/octet-stream" });
@@ -288,16 +370,23 @@ function undo() {
 $("b-open").onclick = () => $("f-x3m").click();
 $("b-l6t").onclick = () => $("f-l6t").click();
 $("f-x3m").onchange = (e) => { if (e.target.files[0]) openX3m(e.target.files[0]); e.target.value = ""; };
+$("b-exp").onclick = exportTone;
+$("tab-b").onclick = () => setTab("b"); $("tab-l").onclick = () => setTab("l");
+$("l-add").onclick = () => $("f-lib").click(); $("l-cur").onclick = libFromCurrent;
+$("f-lib").onchange = (e) => { if (e.target.files.length) addLib([...e.target.files]); e.target.value = ""; };
+$("lq").oninput = (e) => { LIB.q = e.target.value; renderLib(); };
 $("f-l6t").onchange = (e) => { if (e.target.files[0]) importL6t(e.target.files[0]); e.target.value = ""; };
 $("b-save").onclick = save; $("b-undo").onclick = undo;
 $("b-revert").onclick = () => { const i = cur(); pushUndo([i]); S.bundle.recs[i].set(S.orig[i]); touched(i); renderEdit(); };
 $("q").oninput = (e) => { S.q = e.target.value; renderList(); };
 $("dlg").onclick = (e) => { if (e.target.id === "dlg") $("dlg").style.display = "none"; };
 addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "z" && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); } });
-addEventListener("dragover", (e) => { e.preventDefault(); document.body.id = "drop"; });
+const isFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+addEventListener("dragover", (e) => { if (isFiles(e)) { e.preventDefault(); document.body.id = "drop"; } });
 addEventListener("dragleave", () => { document.body.id = ""; });
 addEventListener("drop", (e) => {
-  e.preventDefault(); document.body.id = ""; const f = e.dataTransfer.files[0]; if (!f) return;
-  if (/\.x3m$/i.test(f.name)) openX3m(f); else if (/\.l6t$/i.test(f.name) && S.bundle && !Tone.isEmpty(rec())) importL6t(f);
+  document.body.id = ""; if (!isFiles(e)) return; e.preventDefault();
+  const fs = [...e.dataTransfer.files], l6 = fs.filter((f) => /\.l6t$/i.test(f.name)), x3 = fs.find((f) => /\.x3m$/i.test(f.name));
+  if (x3) openX3m(x3); else if (l6.length) addLib(l6);        // los .l6t soltados van a la biblioteca; ahí se aplican con «Aplicar»
 });
 renderEdit(); status();

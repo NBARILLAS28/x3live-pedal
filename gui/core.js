@@ -234,5 +234,65 @@ class L6Tone {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, modelName, knobNames, modelOptions, changeModel,
+
+// ---- Exportar un tone .x3m -> .l6t (port de l6t.export_tone; mismos bytes) -----------------------
+const L6_EXTRA_INT = { 512: [0x3f100003, 0x3f100004, 0x3f100005], 522: [0x3f100003, 0x3f100004, 0x3f100005], 514: [0x3f200000], 515: [0x3f200000] };
+const L6_PINF = "00000002000c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001150000";
+function l6Concat(parts) {
+  let n = 0; for (const p of parts) n += p.length;
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+const l6Ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+const l6U32 = (x) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, x >>> 0); return b; };
+function l6Chunk(tag, body) { return l6Concat([l6Ascii(tag), l6U32(body.length), body, body.length & 1 ? new Uint8Array(1) : new Uint8Array(0)]); }
+function l6List(kind, children) { const body = l6Concat([l6Ascii(kind), ...children]); return l6Concat([l6Ascii("LIST"), l6U32(body.length), body]); }
+function l6Modl(cat, id, group, slot, on, params) {
+  const mi = new Uint8Array(12), dv = new DataView(mi.buffer);
+  [cat, id, group, slot, 0, on ? 1 : 0].forEach((x, i) => dv.setUint16(2 * i, x));
+  const ch = [l6Chunk("MINF", mi)];
+  for (const [t, fl, val] of params) {
+    const b = new Uint8Array(12), d = new DataView(b.buffer);
+    d.setUint32(0, t >>> 0); d.setUint32(4, fl);
+    if (fl === 1) d.setFloat32(8, val); else d.setUint32(8, val >>> 0);
+    ch.push(l6Chunk("PARM", b));
+  }
+  return l6List("MODL", ch);
+}
+function l6ToneParms(rec) {
+  const v = rdv(rec), fl = (o) => v.getFloat32(o, true), z = (x) => (Math.abs(x) < 1e-6 ? 0.0 : x), u = (o) => rec[o];
+  return [[0x3f200001, 1, fl(56)], [0x3f200006, 0, 0], [0x3f200016, 0, 0], [0x3f200017, 1, fl(100)], [0x3f200018, 0, 0],
+    [0x3f20001e, 0, u(85)], [0x3f20001f, 1, z(fl(60))], [0x3f200020, 0, u(87)], [0x3f200021, 0, 6], [0x3f200022, 0, u(86)],
+    [0x3f200023, 0, 0x3f010001], [0x3f200024, 0, u(54)], [0x3f200025, 1, fl(96)], [0x3f200026, 1, 0.0], [0x3f200027, 0, 0]];
+}
+function exportL6t(rec, date) {
+  const v = rdv(rec), mods = [], blocks = DATA.blocks;
+  blocks.forEach((nm, n) => {
+    const h = Blk.head(rec, n);
+    if (nm === "fxloop" && !(h.cat === CAT.MISC && h.id === 10)) return;
+    if (h.cat === 0 && h.id === 0 && nm !== "amp") return;
+    let ps = [...new Map(Blk.params(rec, n)).entries()].map(([t, f]) => [t, 1, f]);   // Map = dict de Python (tag repetido: queda el último valor)
+    const have = new Set(ps.map((p) => p[0]));
+    for (const t of L6_EXTRA_INT[h.cat] || []) if (!have.has(t)) ps.push([t, 0, 0]);
+    if ((h.cat === 258 || h.cat === 259) && !ps.length) ps = [[0x3f000000, 0, rec[82]]];
+    if (h.cat === 514) ps = ps.map(([t, f, val]) => [t, f, t === 0x3f200000 ? rec[81] : val]);
+    const mid = h.cat === 519 ? 3 : h.id;
+    mods.push([h.group, h.slot, n, l6Modl(h.cat, mid, h.group, h.slot, h.on, ps)]);
+    if (nm === "cab") mods.push([3, 3, 99, l6Modl(0x20b, 2, 3, 3, true, [[0x3f100000, 1, v.getFloat32(68, true)]])]);
+  });
+  [[12, [9, 10], [rec[40], rec[41]]], [13, [11, 12, 13], [rec[43], rec[44], rec[45]]], [14, [14, 15, 16, 17], [rec[46], rec[47], rec[48], 0]]]
+    .forEach(([mid, tags, vals], i) => mods.push([2, 13 + i, 98, l6Modl(0x20b, mid, 2, 13 + i, true, tags.map((t, k) => [0x3f200000 + t, 0, vals[k]]))]));
+  const rank = { 2: 0, 3: 1, 5: 2 };
+  mods.sort((a, b) => ((rank[a[0]] ?? 9) - (rank[b[0]] ?? 9)) || (a[1] - b[1]) || (a[2] - b[2]));
+  const amp = Blk.head(rec, blocks.indexOf("amp"));
+  const tbl = { 2: DATA.ampsGtr, 3: DATA.ampsBass, 4: DATA.preamps }[amp.cat] || {};
+  const u16 = (s) => { const b = new Uint8Array(s.length * 2); for (let i = 0; i < s.length; i++) { b[2 * i] = s.charCodeAt(i) >> 8; b[2 * i + 1] = s.charCodeAt(i) & 255; } return b; };
+  const unfo = l6List("UNFO", [l6Chunk("IDAT", u16(String(Math.floor(date ?? Date.now() / 1000)))), l6Chunk("IAMP", u16(tbl[amp.id] || "")),
+    l6Chunk("IAPP", u16("GearBox")), l6Chunk("IAPV", u16("3.72"))]);
+  const patc = l6List("PATC", [l6Modl(0x3e70, 2, 1, 0, true, l6ToneParms(rec)), ...mods.map((m) => m[3])]);
+  const body = l6Concat([l6Ascii("L6PA"), l6Chunk("PINF", Uint8Array.from(L6_PINF.match(/../g), (h) => parseInt(h, 16))), patc, unfo]);
+  return l6Concat([l6Ascii("FORM"), l6U32(body.length), body]);
+}
+
+if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, modelName, knobNames, modelOptions, changeModel,
   chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
