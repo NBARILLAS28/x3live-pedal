@@ -27,7 +27,7 @@ const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
   const lf=$("f-lib"); Object.defineProperty(lf,"files",{value:files,configurable:true}); lf.dispatchEvent(new w.Event("change")); await wait(200);
   ok($("llist").querySelectorAll(".litem").length===1+files.length,"agregados "+files.length);
   // aplicar el 2º al tone actual
-  const before=$("tname").value; const btn=$("llist").querySelectorAll(".litem")[1].querySelector("button.pri"); ok(!btn.disabled,"Aplicar habilitado");
+  const before=$("tname").value; const btn=$("llist").querySelectorAll(".litem")[1].querySelector("button.pri"); ok(!btn.disabled && /Destino: 01A/.test($("ldest").textContent),"Aplicar habilitado y destino visible");
   btn.click(); ok(/Aplicado/.test($("lmsg").textContent),"mensaje aplicado"); ok($("tname").value!==before,"nombre cambió a "+$("tname").value);
   ok(!$("b-undo").disabled,"deshacer disponible"); $("b-undo").click(); ok($("tname").value===before,"deshacer restaura");
   // drag&drop de bloques

@@ -36,6 +36,7 @@ main{flex:1;display:flex;min-height:0}
 #libp{flex:1;display:flex;flex-direction:column;min-height:0}
 #libp[hidden]{display:none}
 .lbar{display:flex;gap:6px;padding:10px 10px 0}.lbar button{flex:1;font-size:12px;padding:6px 4px}
+#ldest{padding:8px 12px 0;font-size:11px;color:var(--acc)}
 #llist{flex:1;overflow:auto;padding-bottom:10px}
 .litem{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}
 .litem .li{flex:1;min-width:0}.litem .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
@@ -140,6 +141,7 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
     <div id="list"></div>
     <div id="libp" hidden>
       <div class="lbar"><button id="l-add" class="pri">Agregar .l6t…</button><button id="l-cur" disabled title="Exporta el tone actual y lo guarda en la biblioteca">Guardar tone actual</button></div>
+      <div id="ldest"></div>
       <input id="lq" type="search" placeholder="Buscar en la biblioteca…">
       <div id="llist"></div>
       <div id="lmsg"></div>
@@ -779,7 +781,8 @@ async function addLib(files) {
   setTab("l"); if (bad.length) showDlg("No se pudieron leer", bad);
 }
 function applyLib(it) {
-  if (!S.bundle || Tone.isEmpty(rec())) return;
+  if (!S.bundle) { $("lmsg").textContent = "Primero abre un .x3m con el botón «Abrir .x3m» (arriba)."; return; }
+  if (Tone.isEmpty(rec())) { $("lmsg").textContent = `${chLabel(S.ch)} Tone ${S.tone + 1} está vacío: elige en la lista un canal que tenga un tone.`; return; }
   const idx = cur(); pushUndo([idx]); const rep = it.t.applyTo(rec()); Tone.setName(rec(), it.name.slice(0, 16));
   touched(idx); renderEdit(); LIB.rep = { title: `${it.name} → ${chLabel(S.ch)} Tone ${S.tone + 1}`, lines: reportLines(rep) };
   const n = LIB.rep.lines.length; $("lmsg").replaceChildren(`Aplicado «${it.name}» → ${chLabel(S.ch)} Tone ${S.tone + 1}. `,
@@ -792,10 +795,11 @@ function renderLib() {
   if (!list.length) L.append(el("div", { class: "lempty" }, LIB.items.length ? "Sin resultados." : "Aún no hay tones .l6t aquí.", el("br"),
     "Agrega archivos con «Agregar .l6t…» o arrástralos a la ventana (se pueden varios a la vez)."));
   const can = LIB.can = !!S.bundle && !Tone.isEmpty(rec());
+  $("ldest").textContent = !S.bundle ? "Destino: ninguno (abre un .x3m primero)" : can ? `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} «${Tone.name(rec())}»` : `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} (vacío; elige otro canal)`;
   for (const it of list) {
     const sub = [it.t.ampName, it.t.tempo ? Math.round(it.t.tempo) + " BPM" : "", it.t.mods.length + " módulos"].filter(Boolean).join(" · ");
     L.append(el("div", { class: "litem" }, el("div", { class: "li", title: it.name }, el("div", { class: "ln", text: it.name }), el("div", { class: "ls", text: sub })),
-      el("button", { class: "pri", text: "Aplicar", disabled: !can, title: can ? `Escribe este tone en ${chLabel(S.ch)} Tone ${S.tone + 1}` : "Abre un .x3m y elige un tone con contenido", onclick: () => applyLib(it) }),
+      el("button", { class: "pri", text: "Aplicar", title: can ? `Escribe este tone en ${chLabel(S.ch)} Tone ${S.tone + 1}` : "Primero abre un .x3m y elige un tone con contenido", onclick: () => applyLib(it) }),
       el("button", { text: "↓", title: "Descargar este .l6t", onclick: () => download(it.bytes, it.name + ".l6t") }),
       el("button", { text: "✕", title: "Quitar de la biblioteca", onclick: () => { LIB.items.splice(LIB.items.indexOf(it), 1); renderLib(); } })));
   }
