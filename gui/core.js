@@ -120,6 +120,8 @@ function modelOptions(n) {                // [{group, label, cat, id}]
   }
   return out;
 }
+// orden de perillas: Mix al final, el resto por tag (igual que x3lib)
+const knobOrder = (a, b) => (((a >>> 16) === 0x3f01) - ((b >>> 16) === 0x3f01)) || a - b;
 // cambia el modelo de un bloque conservando los valores de las perillas que coinciden por tag
 function changeModel(rec, n, cat, id) {
   const old = new Map(Blk.params(rec, n));
@@ -128,6 +130,7 @@ function changeModel(rec, n, cat, id) {
   let names = knobNames(n, cat, id);
   let tags = Object.keys(names).map(Number).filter((t) => !String(names[t]).endsWith("?"));
   if (n === 0 && cat !== 2) tags = old.size ? [...old.keys()] : [0, 1, 2, 3, 4, 5].map((k) => TAG0 + k);
+  tags.sort(knobOrder);
   Blk.setParams(rec, n, tags.map((t) => [t, old.has(t) ? old.get(t) : (names[t] === "Max Vol" ? 1.0 : 0.5)]));
 }
 function chainOrder(rec) {                // bloques ordenados (grupo, slot) para dibujar la cadena
@@ -229,4 +232,4 @@ class L6Tone {
 }
 
 if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, modelName, knobNames, modelOptions, changeModel,
-  chainOrder, unitText, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+  chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };

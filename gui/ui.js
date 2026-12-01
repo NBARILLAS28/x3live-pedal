@@ -215,7 +215,7 @@ function blockPanel(r) {
   }
   P.append(head);
   const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n);
-  if (n === 0) params.sort((a, b) => a[0] - b[0]);       // amp: Bass, Mid, Treble, Drive, Presence, Volume
+  params.sort((a, b) => knobOrder(a[0], b[0]));          // amp: Bass, Mid, Treble…; efectos: Time/Speed…, Mix al final
   if (nm === "cab") {
     P.append(el("div", { class: "cabview" }, icon("cab", 56), "La cabina no tiene perillas editables en el archivo .x3m; solo se elige el modelo."));
   } else if (!params.length) {
