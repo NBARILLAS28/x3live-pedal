@@ -96,8 +96,10 @@ class Block:
         return D.EFFECTS.get((c, i), (f"cat{c} id{i}", {}))[0]
 
     def knob_names(self):
-        if self.n == 0 and self.cat == D.CAT_AMP_GTR:
-            return {0x3f100000 + k: v for k, v in D.KNOB_GTR.items()}
+        if self.n == 0 and self.cat in (D.CAT_AMP_GTR, D.CAT_AMP_BASS, D.CAT_PREAMP):
+            tbl = {D.CAT_AMP_GTR: D.KNOB_GTR, D.CAT_AMP_BASS: D.KNOB_BASS, D.CAT_PREAMP: D.KNOB_PRE}[self.cat]
+            if self.cat == D.CAT_PREAMP and self.id not in (1, 4): tbl = D.KNOB_PRE_OTHER.get(self.id, {})
+            return {0x3f100000 + k: v for k, v in tbl.items()}
         return D.EFFECTS.get((self.cat, self.id), ("", {}))[1] if self.n > 1 else {}
 
     def describe(self):
@@ -206,6 +208,9 @@ def _cli(argv):
     p = sub.add_parser("import-l6t", help="copiar un .l6t a un tone de un .x3m")
     p.add_argument("bundle"); p.add_argument("l6t"); p.add_argument("bank", type=int); p.add_argument("ch")
     p.add_argument("tone", type=int); p.add_argument("-o", "--out", required=True)
+    p = sub.add_parser("export-l6t", help="guardar un tone de un .x3m como .l6t")
+    p.add_argument("bundle"); p.add_argument("bank", type=int); p.add_argument("ch"); p.add_argument("tone", type=int)
+    p.add_argument("-o", "--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "list":
         for l in Bundle.load(a.file).listing(): print(l)
@@ -226,6 +231,12 @@ def _cli(argv):
         for k, v in rep.items():
             if v: print(f"  [{k}]", v)
         print("sha256", b.save(a.out, backup=False))
+    elif a.cmd == "export-l6t":
+        import l6t
+        t = Bundle.load(a.bundle).get(a.bank, a.ch, a.tone)
+        data = l6t.export_tone(t)
+        with open(a.out, "wb") as f: f.write(data)
+        print(f"{a.out}: {len(data)} bytes  ({t.name})")
     elif a.cmd == "rename":
         b = Bundle.load(a.file); b.get(a.bank, a.ch, a.tone).name = a.name
         print("sha256", b.save(a.out, backup=False))

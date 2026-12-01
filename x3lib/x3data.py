@@ -39,6 +39,20 @@ AMPS_GTR = {
 }
 # tag bajo (0x3f10_000N) -> perilla, guitarra (verificado en id 1)
 KNOB_GTR = {0: "Bass", 1: "Mid", 2: "Treble", 3: "Drive", 4: "Presence", 5: "Volume"}
+# amps de bajo (cat 3): 6 perillas, validado en GearBox con 3 modelos (2026-11-30)
+KNOB_BASS = {0: "Bass", 1: "Lo Mid", 2: "Hi Mid", 3: "Drive", 4: "Treble", 5: "Volume"}
+# pre-amps (cat 4): Drive, Volume y 4 bandas (Freq + Gain); 2 interruptores de forma en las bandas 1 y 4
+# (bandas 1-3 confirmadas moviendo cada tag en GearBox; banda 4 = tags restantes 10/11)
+KNOB_PRE = {0: "Freq 1", 1: "Gain 1", 2: "Shape 1", 3: "Drive", 4: "Shape 4", 5: "Volume",
+            6: "Freq 2", 7: "Gain 2", 8: "Freq 3", 9: "Gain 3", 10: "Freq 4", 11: "Gain 4"}
+# pre-amps 2 y 3 (Vintage UK, Lo-Fi): 8 tags; solo se confirmó Drive (3) y Volume (5) en Vintage UK. Los demás
+# siguen sin nombre (el método visual no alcanzó para distinguir HPF / Lo / Hi-mid / Hi Shelf). 5 y 6 sin verificar.
+_PRE_UK = {3: "Drive", 5: "Volume", 6: "HPF", 7: "Lo Freq", 8: "Lo Gain", 9: "Hi-Mid Freq", 10: "Hi-Mid Gain", 11: "Hi Shelf"}
+_PRE_CONSOLE = {0: "High Pass Freq", 1: "Bass Freq", 2: "Bass", 3: "Low Mid", 4: "Low Mid Freq", 5: "Output",
+                6: "Low Mid x10", 7: "High Mid", 8: "High Mid Freq", 9: "High Mid x5", 10: "Treble Freq", 11: "Treble"}
+KNOB_PRE_OTHER = {2: dict(_PRE_UK), 3: dict(_PRE_UK), 5: dict(_PRE_CONSOLE), 6: dict(_PRE_CONSOLE)}
+PRE_TAGS = {1: list(range(12)), 4: list(range(12)), 2: [3, 5, 6, 7, 8, 9, 10, 11],
+            3: [3, 5, 6, 7, 8, 9, 10, 11], 5: list(range(12)), 6: list(range(12))}
 
 AMPS_BASS = {i + 1: n for i, n in enumerate([
     "Line 6 Tube Preamp", "Classic Jazz", "Brit Invader", "Super Thor", "Frankenstein", "Ebony Lux",
