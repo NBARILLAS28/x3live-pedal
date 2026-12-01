@@ -141,7 +141,8 @@ function renderEdit() {
   const top = el("div", { class: "top" }, el("span", { class: "badge", text: chLabel(S.ch) }), nameIn);
   if (!Tone.isEmpty(r)) {
     const tempo = el("input", { type: "number", min: 40, max: 240, step: 1, value: Math.round(Tone.tempo(r)) });
-    live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) Tone.setTempo(rec(), v); });
+    live(tempo, (i) => { const v = +i.value; if (v >= 40 && v <= 240) { Tone.setTempo(rec(), v); syncDelayTime(rec()); } });
+    tempo.addEventListener("change", () => { if (rec()[81] > 0) renderEdit(); });      // con nota en el delay, el Time depende del BPM
     const fs = el("select", {}, Object.entries(DATA.footswitch).map(([k, v]) => el("option", { value: k, text: v, selected: +k === Tone.fs(r) })));
     fs.onchange = () => act((x) => Tone.setFs(x, +fs.value), false);
     top.append(el("label", { class: "pill" }, "♩ BPM", tempo), el("label", { class: "pill" }, "Footswitch", fs));
@@ -237,6 +238,11 @@ function blockPanel(r) {
     const isPre = h.group === 2, setp = (k) => act((x) => Blk.setPos(x, n, ...POS[nm][k]));
     head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
       el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
+  }
+  if (nm === "delay" && h.cat === 514) {            // subdivisión (nota) del delay: byte 81 del tone
+    const sd = el("select", {}, DELAY_NOTES.map(([name], k) => el("option", { value: k, text: name, selected: k === Tone.delayNote(r) })));
+    sd.onchange = () => act((x) => { Tone.setDelayNote(x, +sd.value); syncDelayTime(x); });
+    head.append(el("label", { class: "pill", title: "Con una nota (no Off), el Time sale del BPM del tone, igual que en GearBox" }, "♩ Subdivisión", sd));
   }
   P.append(head);
   const names = knobNames(n, h.cat, h.id), params = Blk.params(r, n);

@@ -48,8 +48,18 @@ const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
   ok(srcInPre? (n2[0]===inPre-1 && n2[1]===inPost+1) : (n2[0]===inPre+1 && n2[1]===inPost-1),"el bloque cambió de grupo "+[inPre,inPost]+"->"+n2);
   ok(!$("b-undo").disabled,"drop deja deshacer"); $("b-undo").click();
   const lane3=d.querySelector(".lane.sel"); ok([...lane3.querySelectorAll(".grp.pre .tw")].length===inPre,"deshacer devuelve el bloque");
+  // subdivisión del delay: selector en el panel del delay
+  { const lane=d.querySelector(".lane.sel"); const del=[...lane.querySelectorAll(".tw")].find(t=>/^DELAY/.test(t.title));
+    ok(!!del,"hay bloque delay"); del.click(); await wait(20);
+    const sel=[...d.querySelectorAll(".panel select")].find(x=>x.options.length===14 && x.options[0].text==="Off");
+    ok(!!sel,"selector de subdivisión (14 opciones)");
+    if(sel){ const was=sel.value; sel.value="9"; sel.dispatchEvent(new w.Event("change")); await wait(20);
+      const sel2=[...d.querySelectorAll(".panel select")].find(x=>x.options.length===14&&x.options[0].text==="Off");
+      ok(sel2.value==="9","subdivisión 8th aplicada"); $("b-undo").click(); await wait(20);
+      const sel3=[...d.querySelectorAll(".panel select")].find(x=>x.options.length===14&&x.options[0].text==="Off");
+      ok(sel3.value===was,"deshacer restaura la subdivisión"); } }
   // soltar un .l6t en la ventana -> biblioteca
-  const n0=$("llist").querySelectorAll(".litem").length;
+  $("tab-l").click(); const n0=$("llist").querySelectorAll(".litem").length;
   const dropEv=new w.Event("drop",{bubbles:true,cancelable:true}); dropEv.dataTransfer={types:["Files"],files:files.slice(0,2)};
   d.body.dispatchEvent(dropEv); await wait(200);
   ok($("llist").querySelectorAll(".litem").length===n0+2,"soltar 2 .l6t los agrega a la biblioteca");

@@ -122,6 +122,17 @@ class Tone:
     tempo = property(lambda s: struct.unpack_from("<f", s.raw, 56)[0],
                      lambda s, v: struct.pack_into("<f", s.raw, 56, v))
 
+    delay_note = property(lambda s: s.raw[81], lambda s, v: s.raw.__setitem__(81, v))      # índice en D.DELAY_NOTES
+
+    def sync_delay_time(self):
+        """Con una nota (no Off) el Time del delay sale de BPM x pulsos, como hace GearBox. Devuelve True si lo cambió."""
+        n = self.delay_note
+        d = self.block("delay")
+        if not (1 <= n < len(D.DELAY_NOTES)) or d.cat != 514 or 0x3f100000 not in d.params(): return False
+        ms = min(2000.0, max(20.0, 60000.0 / self.tempo * D.DELAY_NOTES[n][1]))
+        d.set_params({**d.params(), 0x3f100000: (ms - 20) / 1980})
+        return True
+
     def block(self, key):
         n = key if isinstance(key, int) else D.BLOCKS.index(key)
         return Block(self, n)

@@ -142,3 +142,10 @@ def delay_ms(v): return 20 + 1980 * v
 def mod_hz(v): return 0.10 + 14.9 * v
 def eq_gain_db(v): return -12.8 + 25.4 * v
 def pct(v): return 100 * v
+
+
+# Subdivisión del delay (byte 81 del registro del tone; medido en GearBox 3.72, 2026-12-01): índice -> (nombre, pulsos).
+# 0 = Off (el Time queda en ms). Con una nota, GearBox calcula Time = 60000/BPM x pulsos (límite 20-2000 ms).
+DELAY_NOTES = [("Off", 0), ("Whole", 4), ("Half (dot)", 3), ("Half", 2), ("Half (3)", 4 / 3), ("Quarter (dot)", 1.5), ("Quarter", 1),
+               ("Quarter (3)", 2 / 3), ("8th (dot)", 0.75), ("8th", 0.5), ("8th (3)", 1 / 3), ("16th (dot)", 0.375), ("16th", 0.25),
+               ("16th (3)", 1 / 6)]
