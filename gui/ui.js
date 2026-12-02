@@ -446,6 +446,8 @@ const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false };
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
   ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
+const LV_PEDALS = [  // [etiqueta, clase, bloque, grupo]  (en el orden de los 5 pedales de arriba; medidos 2026-12-01, por confirmar)
+  ["Tone 2", 32, 3, 0], ["Stomp", 19, 3, 2], ["Mod", 19, 3, 5], ["Delay", 19, 4, 5], ["Comp", 19, 0, 5]];
 const LV_TRIM_ID = 37;   // Tone 1+2 Vol Trim, en dB, pasos de 0.5
 function lvArc(r, a0, a1) {
   const p = (a) => [20 + r * Math.sin(a * Math.PI / 180), 20 - r * Math.cos(a * Math.PI / 180)].map((x) => x.toFixed(2));
@@ -460,6 +462,7 @@ function lvBuild() {
       + `<svg viewBox="0 0 40 40"><path class="tr" d="${lvArc(16, -135, 135)}" fill="none" stroke-width="4" stroke-linecap="round"/>`
       + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
       + `${n}<b>—</b></div>`).join("") + '</div>'
+    + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
 }
 function lvDial(i, v) {
@@ -486,6 +489,11 @@ function liveApply(j) {
       }
       LV.vals[k] = v; lvDial(i, v);
     }
+  });
+  const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = x.valor;
+  LV_PEDALS.forEach(([, c, b, g], i) => {
+    const v = sw[c + ":" + b + "/" + g], el = $("lp" + i); if (!el) return;
+    el.classList.toggle("un", v === undefined); el.classList.toggle("on", v === 1);
   });
   const tr = (j.params || {})[LV_TRIM_ID];
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }

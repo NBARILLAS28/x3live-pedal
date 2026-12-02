@@ -21,7 +21,7 @@ const knob=(b,g,t,v)=>({bloque:b,grupo:g,tag:t,valor:v});
   ctl.status="on"; await wait(8600);                    // (tras un fallo el sondeo reintenta a los 8 s) auxiliar en línea pero sin lectura en vivo (driver de Line 6)
   ok($("live").hidden,"oculta si live.connected es false");
   ok(ctl.liveHits===0,"no consulta /live si no hay lectura en vivo: "+ctl.liveHits);
-  ctl.status="live"; ctl.live={seq:10,perillas:[knob(0,3,0x3f100003,0.61),knob(0,3,0x3f100005,0.277),knob(5,5,0x3f010002,0.148),knob(0,3,0x3f100000,1.0),knob(0,3,0x3f100004,0.0)],params:{"37":-7},tones:["Analog Square","Clean Chorus"],seq:10};
+  ctl.status="live"; ctl.live={seq:10,perillas:[knob(0,3,0x3f100003,0.61),knob(0,3,0x3f100005,0.277),knob(5,5,0x3f010002,0.148),knob(0,3,0x3f100000,1.0),knob(0,3,0x3f100004,0.0)],params:{"37":-7},tones:["Analog Square","Clean Chorus"],seq:10,switches:[{clase:19,bloque:3,grupo:2,valor:1},{clase:19,bloque:4,grupo:5,valor:0}]};
   await wait(4500);
   ok(!$("live").hidden,"visible con lectura en vivo");
   const txt=(i)=>d.querySelector("#lk"+i+" b").textContent;
@@ -33,13 +33,18 @@ const knob=(b,g,t,v)=>({bloque:b,grupo:g,tag:t,valor:v});
   ok(txt(6)==="28%","Tone Vol 28%: "+txt(6));
   ok($("lv-trim").textContent==="-7.0 dB","Vol Trim: "+$("lv-trim").textContent);
   ok($("lv-tone").textContent==="Clean Chorus","tone: "+$("lv-tone").textContent);
+  const pl=(i)=>$("lp"+i).className;
+  ok(/\bon\b/.test(pl(1)) && !/\bun\b/.test(pl(1)),"Stomp encendido: "+pl(1));
+  ok(!/\bon\b/.test(pl(3)) && !/\bun\b/.test(pl(3)),"Delay apagado (conocido): "+pl(3));
+  ok(/\bun\b/.test(pl(0)) && /\bun\b/.test(pl(2)) && /\bun\b/.test(pl(4)),"Tone 2, Mod y Comp aún sin estado conocido");
   ok(/desde=10$/.test(ctl.lastUrl),"pide solo lo nuevo: "+ctl.lastUrl);
   // una perilla se mueve
-  ctl.live={...ctl.live,seq:11,perillas:[knob(0,3,0x3f100003,0.30),knob(0,3,0x3f100005,0.277),knob(5,5,0x3f010002,0.148),knob(0,3,0x3f100000,1.0),knob(0,3,0x3f100004,0.0)],params:{"37":8.5}};
+  ctl.live={...ctl.live,seq:11,perillas:[knob(0,3,0x3f100003,0.30),knob(0,3,0x3f100005,0.277),knob(5,5,0x3f010002,0.148),knob(0,3,0x3f100000,1.0),knob(0,3,0x3f100004,0.0)],params:{"37":8.5},switches:[{clase:19,bloque:3,grupo:2,valor:0},{clase:19,bloque:3,grupo:5,valor:1}]};
   await wait(400);
   ok(txt(0)==="30%","Drive pasa a 30%: "+txt(0));
   ok($("lk0").classList.contains("hot"),"la perilla movida se resalta");
   ok($("lv-trim").textContent==="+8.5 dB","Vol Trim +8.5: "+$("lv-trim").textContent);
+  ok(!/\bon\b/.test($("lp1").className) && /\bon\b/.test($("lp2").className),"Stomp se apaga y Mod se enciende en vivo");
   await wait(800); ok(!$("lk0").classList.contains("hot"),"el resaltado se apaga");
   ok(ctl.posts===0,"nunca manda nada (solo GET)");
   ctl.status="on"; await wait(4500);

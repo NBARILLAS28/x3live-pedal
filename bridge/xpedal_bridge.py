@@ -15,7 +15,7 @@ import argparse, collections, glob, json, os, platform, re, struct, subprocess, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.2"
+VERSION = "1.3"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -135,6 +135,9 @@ def decodificar(m):
     if clase == 0x01 and len(m) >= 32:                       # ficha de tone (nombre ASCII de 24 bytes)
         nombre = m[8:32].split(b"\0")[0].decode("ascii", "replace").rstrip()
         return {"k": "tone", "nombre": nombre, "bytes": len(m)}
+    if clase in (0x13, 0x20) and len(m) >= 20:               # interruptores: 0x13 = efecto encendido/apagado, 0x20 = Tone 2 / banco
+        a, b, v = struct.unpack_from("<HHI", m, 12)
+        return {"k": "switch", "clase": clase, "bloque": a, "grupo": b, "valor": v}
     if clase in (0x23, 0x27):                                # avisos de cambio de tone / banco
         return {"k": "aviso", "clase": clase}
     return {"k": "raw", "clase": clase, "hex": m[:64].hex()}
@@ -149,6 +152,7 @@ class Vivo:
         self.perillas = {}                                    # (bloque, grupo, tag) -> valor
         self.otros = collections.deque(maxlen=1000)           # v1.2: eventos que NO son perilla (no se pierden entre ráfagas)
         self.clases = {}                                      # v1.2: contador por tipo/clase visto
+        self.switches = {}                                    # v1.3: (clase, bloque, grupo) -> 0/1 (último estado de cada interruptor)
         self.params = {}                                      # id -> valor
         self.tones = collections.deque(maxlen=8)
         self.conectado = False
@@ -167,6 +171,8 @@ class Vivo:
             self.clases[clave] = self.clases.get(clave, 0) + 1
             if ev["k"] == "knob":
                 self.perillas[(ev["bloque"], ev["grupo"], ev["tag"])] = ev["valor"]
+            elif ev["k"] == "switch":
+                self.switches[(ev["clase"], ev["bloque"], ev["grupo"])] = ev["valor"]
             elif ev["k"] == "param":
                 self.params[ev["id"]] = ev["valor"]
             elif ev["k"] == "tone":
@@ -230,6 +236,8 @@ class Vivo:
                                               (0, 3, 0x3F100004), (5, 5, 0x3F010002), (0, 3, 0x3F100005)]):
                 self._registrar({"k": "knob", "bloque": b, "grupo": g, "tag": tag,
                                  "valor": 0.5 + 0.5 * math.sin(t * (0.4 + 0.15 * i) + i)})
+            for j, (c, b, g) in enumerate([(32, 3, 0), (19, 3, 2), (19, 3, 5), (19, 4, 5), (19, 0, 5)]):
+                self._registrar({"k": "switch", "clase": c, "bloque": b, "grupo": g, "valor": int(math.sin(t * 0.5 + j * 1.3) > 0)})
             self._registrar({"k": "param", "objetivo": 0, "id": 37, "flotante": True,
                              "valor": round((-12 + 11 * (1 + math.sin(t * 0.3))) * 2) / 2})
             self.parar.wait(0.15)
@@ -242,7 +250,8 @@ class Vivo:
             knobs = [{"bloque": b, "grupo": g, "tag": t, "valor": v} for (b, g, t), v in self.perillas.items()]
             return {"vivo": self.disponible, "conectado": self.conectado, "error": self.error, "seq": self.seq,
                     "eventos": ev, "perillas": knobs, "params": dict(self.params), "tones": list(self.tones),
-                    "clases": dict(self.clases)}
+                    "clases": dict(self.clases),
+                    "switches": [{"clase": c, "bloque": b, "grupo": g, "valor": v} for (c, b, g), v in self.switches.items()]}
 
 # ---- Respaldo .x3m más reciente -----------------------------------------------------------------
 def carpeta_por_defecto():
