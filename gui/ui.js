@@ -160,12 +160,13 @@ function renderEdit() {
   E.append(top, lane(0), lane(1));
   if (!Tone.isEmpty(r)) E.append(blockPanel(r));
   E.append(channelOps());
+  if (typeof LVHOOK === "function") LVHOOK();          // vuelve a pintar el estado EN VIVO sobre la cadena
 }
 
 const D_ = { drag: null };     // bloque que se está arrastrando
 function lane(t) {
   const r = S.bundle.recs[S.ch * 2 + t], sel = S.tone === t;
-  const L = el("div", { class: "lane" + (sel ? " sel" : "") });
+  const L = el("div", { class: "lane" + (sel ? " sel" : ""), "data-tname": Tone.isEmpty(r) ? "" : Tone.name(r) });
   const dual = t === 1 && !Tone.dual(r);
   const head = el("div", { class: "lhead", onclick: () => { if (!sel) { S.tone = t; S.blk = 0; renderEdit(); status(); } } }, el("b", { text: "TONE " + (t + 1) }),
     el("span", { text: Tone.isEmpty(r) ? "vacío" : (Tone.name(r) || "sin nombre") }));
@@ -204,7 +205,7 @@ function lane(t) {
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
   const mov = !!POS[b.nm] && (b.group === 2 || b.group === 5);
-  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), style: `--bc:${c}`, draggable: mov ? "true" : false,
+  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
     title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para moverlo antes/después del amp" : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
     el("div", { class: "tile" }, icon(b.nm, 30), el("span", { class: "led", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
@@ -442,7 +443,8 @@ pedalChip(); pollPedal();
 // ---- Pedalera EN VIVO (solo lectura) -------------------------------------------------------------
 // Con la pedalera en WinUSB, el auxiliar entrega por /live lo que ella manda al mover perillas, cambiar de tone o el Vol Trim.
 // Esta franja solo MUESTRA: no cambia el tone abierto en el editor ni manda nada a la pedalera.
-const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false };
+var LVHOOK;   // (var: existe antes de que renderEdit() corra por primera vez)
+const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {} };
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
   ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
@@ -477,7 +479,22 @@ function lvDial(i, v) {
   pt.setAttribute("x2", (20 + 11 * Math.sin(r)).toFixed(2)); pt.setAttribute("y2", (20 - 11 * Math.cos(r)).toFixed(2));
   el.querySelector("b").textContent = Math.round(v * 100) + "%";
 }
-function liveShow(on) { const el = $("live"); if (!el || el.hidden === !on) return; if (on) lvBuild(); el.hidden = !on; }
+// Pinta en la cadena de abajo el estado real de los pedales Stomp/Mod/Delay/Comp: encendido = brilla, apagado = atenuado.
+// Solo cambia la vista: NO modifica el tone abierto ni el archivo. Se aplica a los tones cuyo nombre coincide con el que está sonando.
+const LV_CHAIN = { stomp: [19, 3, 2], mod: [19, 3, 5], delay: [19, 4, 5], comp: [19, 0, 5] };
+function lvChain() {
+  const vivo = LV.seq >= 0 && !$("live").hidden;
+  document.querySelectorAll("#edit .lane").forEach((lane) => {
+    const aplica = vivo && LV.tone && lane.dataset.tname === LV.tone;
+    lane.classList.toggle("lv", !!aplica);
+    lane.querySelectorAll(".tw").forEach((w) => {
+      const k = LV_CHAIN[w.dataset.nm], v = aplica && k ? LV.sw[k[0] + ":" + k[1] + "/" + k[2]] : undefined;
+      w.classList.toggle("lvon", v === 1); w.classList.toggle("lvoff", v === 0);
+    });
+  });
+}
+LVHOOK = lvChain;
+function liveShow(on) { const el = $("live"); if (!el || el.hidden === !on) return; if (on) lvBuild(); el.hidden = !on; lvChain(); }
 function liveApply(j) {
   lvBuild();
   const pe = {}; for (const p of j.perillas || []) pe[p.bloque + "/" + p.grupo + "/" + p.tag] = p.valor;
@@ -491,6 +508,7 @@ function liveApply(j) {
     }
   });
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = x.valor;
+  const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
   LV_PEDALS.forEach(([, c, b, g], i) => {
     const v = sw[c + ":" + b + "/" + g], el = $("lp" + i); if (!el) return;
     el.classList.toggle("un", v === undefined); el.classList.toggle("on", v === 1);
@@ -499,6 +517,7 @@ function liveApply(j) {
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
   const tn = (j.tones || []).slice(-1)[0] || "";
   if (tn !== LV.tone) { LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; }
+  if (cambio) lvChain();
 }
 function pollVivo() {
   if (typeof fetch !== "function") return;

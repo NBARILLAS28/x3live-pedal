@@ -32,6 +32,10 @@ header{display:flex;gap:8px;align-items:center;padding:9px 14px;background:linea
 #live .lp i{display:block;width:16px;height:16px;border-radius:50%;margin:0 auto 4px;background:#2a303a;border:1px solid var(--line)}
 #live .lp.on{color:var(--tx)}#live .lp.on i{background:#ff9f1a;border-color:#ffb347;box-shadow:0 0 8px #ff9f1a88}
 #live .lp.un i{background:transparent;border-style:dashed}
+/* estado EN VIVO sobre la cadena (solo vista) */
+.tw.lvon .tile{box-shadow:0 0 0 2px #7ee787,0 0 16px var(--bc);border-color:var(--bc);color:var(--bc);background:radial-gradient(circle at 50% 30%,#2e3646,#161a21)}
+.tw.lvoff .tile{border-color:#3a414d;color:#566070;background:#101318;opacity:.55;box-shadow:none}
+.lane.lv .lhead::after{content:"EN VIVO";margin-left:10px;font-size:9px;letter-spacing:2px;color:#7ee787;border:1px solid #2ea04366;border-radius:999px;padding:1px 8px}
 #live .lv-trim{font-size:12px;color:var(--mut);margin-left:auto;text-align:right}#live .lv-trim b{display:block;color:var(--tx);font-size:14px;font-variant-numeric:tabular-nums}
 main{flex:1;display:flex;min-height:0}
 /* biblioteca */
