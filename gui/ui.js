@@ -34,6 +34,12 @@ function icon(nm, size) {
   s.innerHTML = `<svg viewBox="0 0 32 32" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[nm]}</svg>`;
   return s;
 }
+function note(msg) {                       // aviso breve, no bloquea
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.append(t); }
+  t.textContent = msg; t.classList.add("on"); clearTimeout(note.h); note.h = setTimeout(() => t.classList.remove("on"), 7000);
+}
+const EXP_MSG = "Compresor movido: esa posición es EXPERIMENTAL (no confirmada en la pedalera). Úsala solo en archivos de prueba; no la envíes a la pedalera todavía.";
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
 const LIB = { items: [], tab: "b", q: "", rep: null };
@@ -192,6 +198,7 @@ function lane(t) {
         grp.classList.remove("over"); if (!ok()) return; e.preventDefault(); e.stopPropagation();
         const { n, nm } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
         act((x) => Blk.setPos(x, n, ...POS[nm][g === 2 ? "pre" : "post"]));
+        if (POS[nm].exp) note(EXP_MSG);
       });
     }
     return grp;
@@ -204,9 +211,9 @@ function lane(t) {
 }
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
-  const mov = !!POS[b.nm] && (b.group === 2 || b.group === 5);
-  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off"), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
-    title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para moverlo antes/después del amp" : ""),
+  const mov = !!POS[b.nm] && (b.group === 2 || b.group === 5), exp = mov && !!POS[b.nm].exp;
+  const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off") + (exp ? " exp" : ""), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
+    title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para moverlo antes/después del amp" + (exp ? " (EXPERIMENTAL)" : "") : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
     el("div", { class: "tile" }, icon(b.nm, 30), el("span", { class: "led", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
       onclick: (ev) => { ev.stopPropagation(); S.tone = t; const i = S.ch * 2 + t; pushUndo([i]); Blk.setOn(S.bundle.recs[i], b.n, !b.on); touched(i); renderEdit(); } })),
@@ -236,9 +243,10 @@ function blockPanel(r) {
   pwr.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>';
   const head = el("div", { class: "ph" }, el("div", { class: "pico" }, icon(nm, 28)), el("div", { class: "ptit" }, el("small", { text: lab + " · TONE " + (S.tone + 1) }), sel), pwr);
   if (POS[nm]) {
-    const isPre = h.group === 2, setp = (k) => act((x) => Blk.setPos(x, n, ...POS[nm][k]));
+    const isPre = h.group === 2, setp = (k) => { act((x) => Blk.setPos(x, n, ...POS[nm][k])); if (POS[nm].exp) note(EXP_MSG); };
     head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
       el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
+    if (POS[nm].exp) head.append(el("span", { class: "pill", title: EXP_MSG, text: "EXPERIMENTAL" }));
   }
   if (nm === "delay" && h.cat === 514) {            // subdivisión (nota) del delay: byte 81 del tone
     const sd = el("select", {}, DELAY_NOTES.map(([name], k) => el("option", { value: k, text: name, selected: k === Tone.delayNote(r) })));

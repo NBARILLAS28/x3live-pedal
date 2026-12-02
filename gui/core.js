@@ -10,6 +10,9 @@ const MISC_ID = { gate: 0, comp: 1, fxloop: 10 };
 const POS = {
   mod: { pre: [2, 4], post: [5, 3] }, delay: { pre: [2, 5], post: [5, 4] }, reverb: { pre: [2, 6], post: [5, 5] },
   vol: { pre: [2, 1], post: [5, 2] }, fxloop: { pre: [2, 12], post: [5, 9] },
+  // EXPERIMENTAL: en los 13 824 tones de 55 respaldos el Comp siempre está en (5,0); la posición "antes del amp" (2,7) es una SUPOSICIÓN
+  // (primer slot libre del grupo 2) y no se ha comprobado en la pedalera. No enviarla a la pedalera hasta confirmarla.
+  comp: { pre: [2, 7], post: [5, 0], exp: true },
 };
 
 const rdv = (rec) => new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
