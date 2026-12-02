@@ -5,16 +5,21 @@ Hace dos cosas, solo en TU computadora (escucha únicamente en 127.0.0.1):
   1. Avisa si la pedalera Line 6 está conectada por USB (busca el fabricante Line 6, VID 0x0E41).
   2. Entrega a My Xpedal el respaldo .x3m más reciente que GearBox guardó en tu carpeta.
 
-No lee la memoria de la pedalera ni le manda nada por USB: el .x3m es una COPIA guardada, no el estado en vivo.
-Solo usa la biblioteca estándar de Python 3.8+.  Uso:  python xpedal_bridge.py   (Ctrl+C para cerrar)
+  3. (v1.1) LECTURA EN VIVO: si la pedalera usa el driver WinUSB (Zadig), lee por USB (EP 0x81) los avisos que manda
+     la pedalera al mover perillas o cambiar de tone y los entrega a My Xpedal en /live. SOLO LEE: no envía nada.
+El .x3m sigue siendo una COPIA guardada; lo en vivo son los cambios que ocurren mientras el auxiliar está abierto.
+Requiere Python 3.8+; la lectura en vivo necesita además:  python -m pip install --user pyusb libusb-package
+Uso:  python xpedal_bridge.py   (Ctrl+C para cerrar)
 """
-import argparse, glob, json, os, platform, re, subprocess, sys, threading, time
+import argparse, collections, glob, json, os, platform, re, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.0"
+VERSION = "1.3"
 PORT = 47321
 LINE6_VID = "0E41"
+LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
+EP_CTRL_IN = 0x81      # interfaz 1, bulk de control (la 0 es audio isócrono)
 X3M_SIZE = 16 + 256 * 2048
 ORIGENES = {"null",                                         # página abierta con doble clic (file://)
             "https://x3live-pedal.nerymatiasbarillascruz.workers.dev"}
@@ -71,6 +76,183 @@ def detect_devices():
         return []
 
 
+
+# ---- Lectura en vivo (WinUSB) -------------------------------------------------------------------
+class Ensamblador:
+    """Transferencias del EP 0x81 -> mensajes completos.
+    Cada transferencia: [longitud u16][tipo u16] + cuerpo. Tipo 1 = inicio de mensaje, 4 = continuación.
+    Un mensaje termina cuando llega el inicio del siguiente o tras un breve silencio (vaciar)."""
+    def __init__(self):
+        self.cur, self.t = None, 0.0
+
+    def push(self, d, ahora=None):
+        out = []
+        if len(d) < 4:
+            return out
+        ln, ty = struct.unpack_from("<HH", d, 0)
+        cuerpo = bytes(d[4:4 + ln])
+        self.t = time.time() if ahora is None else ahora
+        if ty == 1:
+            if self.cur is not None:
+                out.append(bytes(self.cur))
+            self.cur = bytearray(cuerpo)
+        elif self.cur is not None:
+            self.cur += cuerpo
+        return out
+
+    def vaciar(self, silencio=0.03, ahora=None):
+        ahora = time.time() if ahora is None else ahora
+        if self.cur is not None and ahora - self.t >= silencio:
+            m, self.cur = bytes(self.cur), None
+            return [m]
+        return []
+
+
+def reensamblar(transferencias):
+    ens, msgs = Ensamblador(), []
+    for d in transferencias:
+        msgs += ens.push(d, 0.0)
+    msgs += ens.vaciar(0.0, 1.0)
+    return msgs
+
+
+def decodificar(m):
+    """Un mensaje reensamblado -> evento (dict). Cabecera de 8 bytes; la clase es el byte 7."""
+    if len(m) < 8:
+        return {"k": "raw", "hex": m.hex()}
+    clase = m[7]
+    if clase == 0x15 and len(m) >= 28:                       # perilla
+        blq, grp = struct.unpack_from("<HH", m, 12)
+        tag = struct.unpack_from("<I", m, 20)[0]
+        return {"k": "knob", "bloque": blq, "grupo": grp, "tag": tag, "valor": struct.unpack_from("<f", m, 24)[0]}
+    if clase == 0x16 and len(m) >= 24:                       # ajuste por id (entero o float)
+        objetivo, flag, pid = struct.unpack_from("<III", m, 8)
+        if flag == 1:
+            val = struct.unpack_from("<f", m, 20)[0]
+        else:
+            val = struct.unpack_from("<I", m, 20)[0]
+        return {"k": "param", "objetivo": objetivo, "id": pid, "valor": val, "flotante": flag == 1}
+    if clase == 0x01 and len(m) >= 32:                       # ficha de tone (nombre ASCII de 24 bytes)
+        nombre = m[8:32].split(b"\0")[0].decode("ascii", "replace").rstrip()
+        return {"k": "tone", "nombre": nombre, "bytes": len(m)}
+    if clase in (0x13, 0x20) and len(m) >= 20:               # interruptores: 0x13 = efecto encendido/apagado, 0x20 = Tone 2 / banco
+        a, b, v = struct.unpack_from("<HHI", m, 12)
+        return {"k": "switch", "clase": clase, "bloque": a, "grupo": b, "valor": v}
+    if clase in (0x23, 0x27):                                # avisos de cambio de tone / banco
+        return {"k": "aviso", "clase": clase}
+    return {"k": "raw", "clase": clase, "hex": m[:64].hex()}
+
+
+class Vivo:
+    """Hilo que lee el EP 0x81 de la X3 Live y guarda los eventos recientes. SOLO LEE."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.seq = 0
+        self.eventos = collections.deque(maxlen=3000)         # (seq, t, evento)
+        self.perillas = {}                                    # (bloque, grupo, tag) -> valor
+        self.otros = collections.deque(maxlen=1000)           # v1.2: eventos que NO son perilla (no se pierden entre ráfagas)
+        self.clases = {}                                      # v1.2: contador por tipo/clase visto
+        self.switches = {}                                    # v1.3: (clase, bloque, grupo) -> 0/1 (último estado de cada interruptor)
+        self.params = {}                                      # id -> valor
+        self.tones = collections.deque(maxlen=8)
+        self.conectado = False
+        self.disponible = False
+        self.error = ""
+        self.parar = threading.Event()
+
+    def _registrar(self, ev):
+        with self.lock:
+            self.seq += 1
+            ev["seq"], ev["t"] = self.seq, round(time.time(), 3)
+            self.eventos.append(ev)
+            if ev["k"] != "knob":
+                self.otros.append(ev)
+            clave = ev["k"] if ev["k"] == "knob" else "%s:%s" % (ev["k"], ev.get("clase", ev.get("id", "")))
+            self.clases[clave] = self.clases.get(clave, 0) + 1
+            if ev["k"] == "knob":
+                self.perillas[(ev["bloque"], ev["grupo"], ev["tag"])] = ev["valor"]
+            elif ev["k"] == "switch":
+                self.switches[(ev["clase"], ev["bloque"], ev["grupo"])] = ev["valor"]
+            elif ev["k"] == "param":
+                self.params[ev["id"]] = ev["valor"]
+            elif ev["k"] == "tone":
+                self.tones.append(ev["nombre"])
+
+    def alimentar(self, transferencias):
+        for m in reensamblar(transferencias):
+            self._registrar(decodificar(m))
+
+    def hilo(self):
+        try:
+            import usb.core, usb.util
+            import usb.backend.libusb1 as be
+            import libusb_package
+        except ImportError as e:
+            self.error = "falta %s (instala: python -m pip install --user pyusb libusb-package)" % e
+            return
+        self.disponible = True
+        backend = be.get_backend(find_library=libusb_package.find_library)
+        while not self.parar.is_set():
+            dev = None
+            try:
+                dev = usb.core.find(idVendor=LINE6_VID_INT, idProduct=X3LIVE_PID_INT, backend=backend)
+                if dev is None:
+                    self.conectado, self.error = False, "no veo la X3 Live con WinUSB (cable/Zadig)"
+                    self.parar.wait(2.0)
+                    continue
+                usb.util.claim_interface(dev, 1)
+                self.conectado, self.error = True, ""
+                ens = Ensamblador()
+                while not self.parar.is_set():
+                    try:
+                        d = bytes(dev.read(EP_CTRL_IN, 512, timeout=30))
+                        for m in ens.push(d):
+                            self._registrar(decodificar(m))
+                    except Exception as e:
+                        if not (getattr(e, "errno", None) in (110, 10060) or "timeout" in str(e).lower()):
+                            raise
+                    for m in ens.vaciar():
+                        self._registrar(decodificar(m))
+            except Exception as e:
+                self.conectado, self.error = False, "USB: %s" % e
+                self.parar.wait(2.0)
+            finally:
+                if dev is not None:
+                    try:
+                        usb.util.dispose_resources(dev)
+                    except Exception:
+                        pass
+        self.conectado = False
+
+    def simular(self):
+        """Con --simular: genera perillas, un tone y un Vol Trim falsos para probar My Xpedal sin la pedalera."""
+        import math
+        self.disponible = self.conectado = True
+        self._registrar({"k": "tone", "nombre": "Tone simulado", "bytes": 540})
+        t0 = time.time()
+        while not self.parar.is_set():
+            t = time.time() - t0
+            for i, (b, g, tag) in enumerate([(0, 3, 0x3F100003), (0, 3, 0x3F100000), (0, 3, 0x3F100001), (0, 3, 0x3F100002),
+                                              (0, 3, 0x3F100004), (5, 5, 0x3F010002), (0, 3, 0x3F100005)]):
+                self._registrar({"k": "knob", "bloque": b, "grupo": g, "tag": tag,
+                                 "valor": 0.5 + 0.5 * math.sin(t * (0.4 + 0.15 * i) + i)})
+            for j, (c, b, g) in enumerate([(32, 3, 0), (19, 3, 2), (19, 3, 5), (19, 4, 5), (19, 0, 5)]):
+                self._registrar({"k": "switch", "clase": c, "bloque": b, "grupo": g, "valor": int(math.sin(t * 0.5 + j * 1.3) > 0)})
+            self._registrar({"k": "param", "objetivo": 0, "id": 37, "flotante": True,
+                             "valor": round((-12 + 11 * (1 + math.sin(t * 0.3))) * 2) / 2})
+            self.parar.wait(0.15)
+
+    def instantanea(self, desde):
+        with self.lock:
+            perilla = [e for e in self.eventos if e["seq"] > desde and e["k"] == "knob"][-400:]
+            otros = [e for e in self.otros if e["seq"] > desde][-300:]
+            ev = sorted(perilla + otros, key=lambda e: e["seq"])
+            knobs = [{"bloque": b, "grupo": g, "tag": t, "valor": v} for (b, g, t), v in self.perillas.items()]
+            return {"vivo": self.disponible, "conectado": self.conectado, "error": self.error, "seq": self.seq,
+                    "eventos": ev, "perillas": knobs, "params": dict(self.params), "tones": list(self.tones),
+                    "clases": dict(self.clases),
+                    "switches": [{"clase": c, "bloque": b, "grupo": g, "valor": v} for (c, b, g), v in self.switches.items()]}
+
 # ---- Respaldo .x3m más reciente -----------------------------------------------------------------
 def carpeta_por_defecto():
     home = os.path.expanduser("~")
@@ -108,6 +290,7 @@ class Estado:
         self.carpeta, self.patron, self.filtro, self.falso = carpeta, patron, filtro.lower(), falso
         self.devs, self.lock = [], threading.Lock()
         self.parar = threading.Event()
+        self.vivo = Vivo()
 
     def refrescar(self):
         devs = [{"id": "fake", "name": "POD X3 Live (simulada)"}] if self.falso else detect_devices()
@@ -130,7 +313,8 @@ class Estado:
             st = os.stat(p)
             b = {"name": os.path.basename(p), "mtime": int(st.st_mtime), "size": st.st_size}
         return {"app": "xpedal-bridge", "version": VERSION, "online": bool(devs), "devices": devs,
-                "bundle": b, "folder": self.carpeta}
+                "bundle": b, "folder": self.carpeta,
+                "live": {"available": self.vivo.disponible, "connected": self.vivo.conectado, "error": self.vivo.error}}
 
 
 def crear_servidor(estado, puerto, origenes_extra=()):
@@ -186,6 +370,12 @@ def crear_servidor(estado, puerto, origenes_extra=()):
             ruta = self.path.split("?")[0]
             if ruta == "/status":
                 return self._fin(200, "application/json", json.dumps(estado.estado()).encode(), o)
+            if ruta == "/live":
+                try:
+                    desde = int(re.search(r"[?&]desde=(\d+)", self.path).group(1))
+                except Exception:
+                    desde = 0
+                return self._fin(200, "application/json", json.dumps(estado.vivo.instantanea(desde)).encode(), o)
             if ruta == "/bundle":
                 p = ultimo_respaldo(estado.carpeta, estado.patron)
                 if not p:
@@ -208,6 +398,7 @@ def main():
     ap.add_argument("--filtro", default="", help="texto que debe aparecer en el id/nombre del dispositivo USB (opcional)")
     ap.add_argument("--origen", action="append", default=[], help="otro origen web permitido (opcional)")
     ap.add_argument("--simular", action="store_true", help="simula la pedalera conectada (para pruebas)")
+    ap.add_argument("--sin-vivo", action="store_true", help="no leer la pedalera por USB (solo detección y respaldo .x3m)")
     a = ap.parse_args()
     est = Estado(a.carpeta, a.patron, a.filtro, a.simular)
     try:
@@ -217,6 +408,10 @@ def main():
         return 0
     est.refrescar()
     threading.Thread(target=est.bucle, daemon=True).start()
+    if a.simular:
+        threading.Thread(target=est.vivo.simular, daemon=True).start()
+    elif not a.sin_vivo:
+        threading.Thread(target=est.vivo.hilo, daemon=True).start()
     print(f"My Xpedal auxiliar {VERSION} — escuchando en http://127.0.0.1:{a.puerto}")
     print(f"Carpeta de respaldos: {a.carpeta}")
     print("Pedalera:", ", ".join(d["name"] or d["id"] for d in est.devs) or "no detectada")
@@ -226,6 +421,7 @@ def main():
         pass
     finally:
         est.parar.set()
+        est.vivo.parar.set()
 
 
 if __name__ == "__main__":
