@@ -30,7 +30,7 @@ jobs:
       - name: Construir MyXpedal.exe
         shell: bash
         run: |
-          pyinstaller --onefile --noconsole --name MyXpedal \
+          pyinstaller --onefile --noconsole --name MyXpedal --icon assets/icon.ico \
             --add-data "public/index.html;." \
             --collect-all libusb_package --collect-submodules usb \
             bridge/xpedal_bridge.py
