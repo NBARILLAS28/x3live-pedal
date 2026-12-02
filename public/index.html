@@ -344,28 +344,40 @@ function chainOrder(rec) {                // bloques ordenados (grupo, slot) par
   return DATA.blocks.map((nm, n) => ({ n, nm, ...Blk.head(rec, n) }))
     .sort((a, b) => ((rank[a.group] ?? 9) - (rank[b.group] ?? 9)) || a.slot - b.slot || a.n - b.n);
 }
-// Mueve el bloque n al grupo `group` (2 = antes del amp, 5 = después) en la posición `idx` (0 = el primero) entre los demás bloques de ese grupo.
-// El orden dentro de un grupo lo da el "slot". Los números de slot de cada grupo son siempre los de fábrica de sus bloques (SLOT0 / POS),
+// Mueve el bloque n al grupo `group` (2 = antes del amp, 3 = junto al amp/cab/EQ, 5 = después) en la posición `idx` (0 = el primero) entre los demás
+// bloques de ese grupo. El orden dentro de un grupo lo da el "slot". Los slots de cada grupo son siempre los de fábrica de sus bloques (SLOT0 / POS),
 // repartidos según el orden pedido; así el resultado solo depende del orden y volver al orden original deja el tone idéntico.
+// Un efecto metido en el grupo 3 (entre amp, cab y EQ) recibe slots extra 5, 6, 7… que NO existen en ningún tone de fábrica.
 // EXPERIMENTAL: no está comprobado que la pedalera respete un orden distinto del de fábrica.
-const SLOT0 = { gate: [2, 0], wah: [2, 2], stomp: [2, 3], comp: [5, 0] };
-const slotDeFabrica = (nm, group, actual) => {
-  const p = POS[nm] ? POS[nm][group === 2 ? "pre" : "post"] : SLOT0[nm];
-  return p && p[0] === group ? p[1] : actual;
+const SLOT0 = { gate: [2, 0], wah: [2, 2], stomp: [2, 3], comp: [5, 0], amp: [3, 0], cab: [3, 1], eq: [3, 4] };
+const slotDeFabrica = (nm, group) => {
+  const p = POS[nm] && group !== 3 ? POS[nm][group === 2 ? "pre" : "post"] : SLOT0[nm];
+  return p && p[0] === group ? p[1] : null;
 };
+const SLOT_EXTRA = 5;                       // primer slot que se usa para efectos dentro del grupo 3
+function reparteSlots(rec, g, lista) {
+  const fijos = lista.map((b) => slotDeFabrica(b.nm, g)), usados = new Set(fijos.filter((x) => x !== null));
+  let ex = SLOT_EXTRA;
+  const slots = lista.map((b, i) => { if (fijos[i] !== null) return fijos[i]; if (b.slot !== undefined && g !== 3 && !usados.has(b.slot)) { usados.add(b.slot); return b.slot; }
+    while (usados.has(ex)) ex++; usados.add(ex); return ex; }).sort((x, y) => x - y);
+  lista.forEach((b, i) => Blk.setPos(rec, b.n, g, slots[i]));
+}
 function moveBlock(rec, n, group, idx) {
   const h = Blk.head(rec, n), nm = DATA.blocks[n];
-  if (group !== 2 && group !== 5) throw new Error("solo se puede mover dentro de ANTES o DESPUÉS del amp");
+  if (group !== 2 && group !== 3 && group !== 5) throw new Error("grupo de cadena no válido");
   if (h.group !== group && !POS[nm]) throw new Error(nm + " no puede cambiar de lado del amp");
-  const reparte = (g, lista) => {
-    const slots = lista.map((b) => slotDeFabrica(b.nm, g, b.slot)).sort((x, y) => x - y);
-    lista.forEach((b, i) => Blk.setPos(rec, b.n, g, slots[i]));
-  };
+  if (h.group === 3 && group === 3 && !POS[nm]) throw new Error(nm + " no se mueve");
   const antes = chainOrder(rec);
   const destino = antes.filter((b) => b.group === group && b.n !== n);
   destino.splice(Math.max(0, Math.min(idx, destino.length)), 0, { n, nm });
-  reparte(group, destino);
-  if (h.group !== group && (h.group === 2 || h.group === 5)) reparte(h.group, antes.filter((b) => b.group === h.group && b.n !== n));
+  reparteSlots(rec, group, destino);
+  if (h.group !== group && (h.group === 2 || h.group === 3 || h.group === 5)) reparteSlots(rec, h.group, antes.filter((b) => b.group === h.group && b.n !== n));
+}
+// lo manda a su sitio de fábrica de esa zona (el de los botones «Antes/Después del amp»)
+function moveCanon(rec, n, group) {
+  const nm = DATA.blocks[n], s0 = slotDeFabrica(nm, group);
+  const otros = chainOrder(rec).filter((b) => b.group === group && b.n !== n);
+  moveBlock(rec, n, group, otros.filter((b) => (slotDeFabrica(b.nm, group) ?? b.slot) < s0).length);
 }
 const f32 = (x) => Math.fround(x);
 const delayMs = (v) => 20 + 1980 * v, modHz = (v) => 0.10 + 14.9 * v, eqDb = (v) => -12.8 + 25.4 * v;
@@ -522,7 +534,7 @@ function exportL6t(rec, date) {
 }
 
 if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
-  chainOrder, moveBlock, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+  chainOrder, moveBlock, moveCanon, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
 
 // ui.js — interfaz. Usa core.js (sin DOM). No envía nada a la pedalera: solo lee/escribe archivos .x3m locales.
 const $ = (id) => document.getElementById(id);
@@ -716,7 +728,7 @@ function lane(t) {
   const mkGroup = (cls, label, list, g) => {
     const grp = el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }),
       el("div", { class: "tiles" + (list.length ? "" : " empty") }, list.length ? list.map((b) => tile(b, t)) : "suelta aquí"));
-    if (g === 2 || g === 5) {          // zona de destino: soltar en el espacio vacío = al final de la zona
+    if (g === 2 || g === 3 || g === 5) {          // zona de destino: soltar en el espacio vacío = al final de la zona
       grp.addEventListener("dragover", (e) => { if (canDrop(t, g)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; grp.classList.add("over"); } });
       grp.addEventListener("dragleave", (e) => { if (!grp.contains(e.relatedTarget)) grp.classList.remove("over"); });
       grp.addEventListener("drop", (e) => {
@@ -733,7 +745,7 @@ function lane(t) {
   return L;
 }
 // ¿se puede soltar el bloque arrastrado en la zona g (2 = antes, 5 = después) de este tone?
-const canDrop = (t, g) => !!D_.drag && D_.drag.t === t && (D_.drag.group === g || !!POS[D_.drag.nm]);
+const canDrop = (t, g) => !!D_.drag && D_.drag.t === t && (D_.drag.group === g || !!POS[D_.drag.nm]);   // los de POS pueden ir a cualquier zona (incluida AMP·CAB·EQ)
 // mueve el bloque arrastrado a la zona g en la posición idx entre los demás bloques de la zona
 function dropBlock(t, g, idx) {
   const { n } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
@@ -742,7 +754,7 @@ function dropBlock(t, g, idx) {
 }
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
-  const mov = b.group === 2 || b.group === 5, exp = mov && !!(POS[b.nm] && POS[b.nm].exp);
+  const zona = b.group === 2 || b.group === 3 || b.group === 5, mov = zona && (b.group !== 3 || !!POS[b.nm]), exp = mov && !!(POS[b.nm] && POS[b.nm].exp);
   const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off") + (exp ? " exp" : ""), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
     title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para cambiar su orden" + (POS[b.nm] ? " o pasarlo al otro lado del amp" : "") + " (EXPERIMENTAL)" : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
@@ -752,6 +764,8 @@ function tile(b, t) {
   if (mov) {
     w.addEventListener("dragstart", (e) => { D_.drag = { t, n: b.n, nm: b.nm, group: b.group }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.nm); w.classList.add("dragging"); });
     w.addEventListener("dragend", () => { D_.drag = null; w.classList.remove("dragging"); document.querySelectorAll(".grp.over,.tw.dl,.tw.dr").forEach((g) => g.classList.remove("over", "dl", "dr")); });
+  }
+  if (zona) {
     // soltar sobre otro bloque: se coloca antes (mitad izquierda) o después (mitad derecha) de él
     const lado = (e) => { const r = w.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? "dl" : "dr"; };
     w.addEventListener("dragover", (e) => { if (!canDrop(t, b.group) || D_.drag.n === b.n) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; w.classList.remove("dl", "dr"); w.classList.add(lado(e)); });
@@ -783,9 +797,9 @@ function blockPanel(r) {
   pwr.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>';
   const head = el("div", { class: "ph" }, el("div", { class: "pico" }, icon(nm, 28)), el("div", { class: "ptit" }, el("small", { text: lab + " · TONE " + (S.tone + 1) }), sel), pwr);
   if (POS[nm]) {
-    const isPre = h.group === 2, setp = (k) => { act((x) => Blk.setPos(x, n, ...POS[nm][k])); if (POS[nm].exp) note(EXP_MSG); };
+    const isPre = h.group === 2, isPost = h.group === 5, setp = (k) => { act((x) => moveCanon(x, n, k === "pre" ? 2 : 5)); if (POS[nm].exp) note(EXP_MSG); };
     head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
-      el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
+      el("button", { class: isPost ? "on" : "", text: "Después del amp", onclick: () => !isPost && setp("post") })));
     if (POS[nm].exp) head.append(el("span", { class: "pill", title: EXP_MSG, text: "EXPERIMENTAL" }));
   }
   if (nm === "delay" && h.cat === 514) {            // subdivisión (nota) del delay: byte 81 del tone

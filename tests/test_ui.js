@@ -57,6 +57,13 @@ const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
       ok(nuevo[0]===nm && nuevo.length===ts.length,"reordenar en la misma zona: "+nm+" queda primero ("+nuevo+")");
       ok(!!d.getElementById("toast") && d.getElementById("toast").classList.contains("on"),"avisa que es experimental");
       $("b-undo").click(); } }
+  // soltar un efecto junto al amp: sobre la mitad derecha del AMP queda entre amp y cab
+  { const lp=d.querySelector(".lane.sel"); const fx=[...lp.querySelectorAll(".grp.post .tw, .grp.pre .tw")].find(t=>["mod","delay","reverb","vol","fxloop"].includes(t.dataset.nm));
+    if (fx) { const nm=fx.dataset.nm, D3=dt(); fx.dispatchEvent(ev("dragstart",D3));
+      const amp=lp.querySelector('.grp.amp .tw[data-nm="amp"]'), e3=ev("drop",D3); e3.clientX=1e6; amp.dispatchEvent(e3); await wait(20);
+      const g3=[...d.querySelectorAll(".lane.sel .grp.amp .tw")].map(t=>t.dataset.nm);
+      ok(g3.join()===["amp",nm,"cab","eq"].join(),"efecto junto al amp: "+g3);
+      $("b-undo").click(); } }
   // subdivisión del delay: selector en el panel del delay
   { const lane=d.querySelector(".lane.sel"); const del=[...lane.querySelectorAll(".tw")].find(t=>/^DELAY/.test(t.title));
     ok(!!del,"hay bloque delay"); del.click(); await wait(20);

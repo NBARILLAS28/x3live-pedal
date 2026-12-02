@@ -190,7 +190,7 @@ function lane(t) {
   const mkGroup = (cls, label, list, g) => {
     const grp = el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }),
       el("div", { class: "tiles" + (list.length ? "" : " empty") }, list.length ? list.map((b) => tile(b, t)) : "suelta aquí"));
-    if (g === 2 || g === 5) {          // zona de destino: soltar en el espacio vacío = al final de la zona
+    if (g === 2 || g === 3 || g === 5) {          // zona de destino: soltar en el espacio vacío = al final de la zona
       grp.addEventListener("dragover", (e) => { if (canDrop(t, g)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; grp.classList.add("over"); } });
       grp.addEventListener("dragleave", (e) => { if (!grp.contains(e.relatedTarget)) grp.classList.remove("over"); });
       grp.addEventListener("drop", (e) => {
@@ -207,7 +207,7 @@ function lane(t) {
   return L;
 }
 // ¿se puede soltar el bloque arrastrado en la zona g (2 = antes, 5 = después) de este tone?
-const canDrop = (t, g) => !!D_.drag && D_.drag.t === t && (D_.drag.group === g || !!POS[D_.drag.nm]);
+const canDrop = (t, g) => !!D_.drag && D_.drag.t === t && (D_.drag.group === g || !!POS[D_.drag.nm]);   // los de POS pueden ir a cualquier zona (incluida AMP·CAB·EQ)
 // mueve el bloque arrastrado a la zona g en la posición idx entre los demás bloques de la zona
 function dropBlock(t, g, idx) {
   const { n } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
@@ -216,7 +216,7 @@ function dropBlock(t, g, idx) {
 }
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
-  const mov = b.group === 2 || b.group === 5, exp = mov && !!(POS[b.nm] && POS[b.nm].exp);
+  const zona = b.group === 2 || b.group === 3 || b.group === 5, mov = zona && (b.group !== 3 || !!POS[b.nm]), exp = mov && !!(POS[b.nm] && POS[b.nm].exp);
   const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off") + (exp ? " exp" : ""), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
     title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para cambiar su orden" + (POS[b.nm] ? " o pasarlo al otro lado del amp" : "") + " (EXPERIMENTAL)" : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
@@ -226,6 +226,8 @@ function tile(b, t) {
   if (mov) {
     w.addEventListener("dragstart", (e) => { D_.drag = { t, n: b.n, nm: b.nm, group: b.group }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.nm); w.classList.add("dragging"); });
     w.addEventListener("dragend", () => { D_.drag = null; w.classList.remove("dragging"); document.querySelectorAll(".grp.over,.tw.dl,.tw.dr").forEach((g) => g.classList.remove("over", "dl", "dr")); });
+  }
+  if (zona) {
     // soltar sobre otro bloque: se coloca antes (mitad izquierda) o después (mitad derecha) de él
     const lado = (e) => { const r = w.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? "dl" : "dr"; };
     w.addEventListener("dragover", (e) => { if (!canDrop(t, b.group) || D_.drag.n === b.n) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; w.classList.remove("dl", "dr"); w.classList.add(lado(e)); });
@@ -257,9 +259,9 @@ function blockPanel(r) {
   pwr.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>';
   const head = el("div", { class: "ph" }, el("div", { class: "pico" }, icon(nm, 28)), el("div", { class: "ptit" }, el("small", { text: lab + " · TONE " + (S.tone + 1) }), sel), pwr);
   if (POS[nm]) {
-    const isPre = h.group === 2, setp = (k) => { act((x) => Blk.setPos(x, n, ...POS[nm][k])); if (POS[nm].exp) note(EXP_MSG); };
+    const isPre = h.group === 2, isPost = h.group === 5, setp = (k) => { act((x) => moveCanon(x, n, k === "pre" ? 2 : 5)); if (POS[nm].exp) note(EXP_MSG); };
     head.append(el("div", { class: "seg2" }, el("button", { class: isPre ? "on" : "", text: "Antes del amp", onclick: () => !isPre && setp("pre") }),
-      el("button", { class: isPre ? "" : "on", text: "Después del amp", onclick: () => isPre && setp("post") })));
+      el("button", { class: isPost ? "on" : "", text: "Después del amp", onclick: () => !isPost && setp("post") })));
     if (POS[nm].exp) head.append(el("span", { class: "pill", title: EXP_MSG, text: "EXPERIMENTAL" }));
   }
   if (nm === "delay" && h.cat === 514) {            // subdivisión (nota) del delay: byte 81 del tone
