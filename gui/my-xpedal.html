@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>X3 Live Editor — editor offline de bundles .x3m</title>
+<title>My Xpedal — editor para la POD X3 Live</title>
 <style>:root{--bg:#0a0c0f;--panel:#12151a;--panel2:#1a1e25;--line:#262b34;--tx:#e8eaee;--mut:#7d8696;--acc:#f5b942;--pre:#5aa9f0;--amp:#ef4444;--post:#4ade80;--dirty:#f59e0b}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -17,6 +17,9 @@ header{display:flex;gap:8px;align-items:center;padding:9px 14px;background:linea
 .logo{display:flex;align-items:center;gap:9px;margin-right:12px;font-weight:800;letter-spacing:2px;font-size:13px}
 .logo svg{color:var(--acc)}.logo small{color:var(--mut);font-weight:500;letter-spacing:1px;font-size:10px;display:block;margin-top:-2px}
 #file-info{color:var(--mut);margin-left:auto;font-size:12px}
+.chip{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--mut);margin-left:6px;white-space:nowrap}
+.chip.on{color:#7ee787;border-color:#2ea04366;background:#2ea04318}.chip.off{color:#e6b450;border-color:#e6b45055}
+#b-ped.pulse{box-shadow:0 0 0 2px var(--acc)}
 main{flex:1;display:flex;min-height:0}
 /* biblioteca */
 #lib{width:268px;min-width:220px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
@@ -122,13 +125,15 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
 </head>
 <body>
 <header>
-  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="12"/><path d="M9 19c2-7 4-7 5 0s3 7 4 0 2-4 5-2"/></svg><div>X3 LIVE EDITOR<small>POD X3 LIVE · OFFLINE</small></div></div>
+  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="12"/><path d="M9 19c2-7 4-7 5 0s3 7 4 0 2-4 5-2"/></svg><div>MY XPEDAL<small>POD X3 LIVE · EDITOR</small></div></div>
   <button id="b-open" class="pri">Abrir .x3m</button>
   <button id="b-save" disabled>Guardar copia .x3m</button>
   <button id="b-l6t" disabled>Importar .l6t al tone</button>
   <button id="b-exp" disabled>Exportar tone a .l6t</button>
   <button id="b-undo" disabled>Deshacer</button>
   <button id="b-revert" disabled>Revertir tone</button>
+  <button id="b-ped" hidden title="Abre el respaldo .x3m más reciente que GearBox guardó en tu computadora">Cargar respaldo de la pedalera</button>
+  <span id="pedal" class="chip">Pedalera: …</span>
   <span id="file-info">Sin archivo</span>
   <input type="file" id="f-x3m" accept=".x3m" hidden>
   <input type="file" id="f-l6t" accept=".l6t" hidden>
@@ -502,7 +507,7 @@ function icon(nm, size) {
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
 const LIB = { items: [], tab: "b", q: "", rep: null };
-const S = { bundle: null, orig: null, fname: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
+const S = { bundle: null, orig: null, fname: "", note: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
 const cur = () => S.ch * 2 + S.tone;
 const rec = () => S.bundle.recs[cur()];
 const same = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -515,7 +520,7 @@ function pushUndo(idxs) {
 }
 function status() {
   const n = S.dirty.size;
-  $("file-info").textContent = S.bundle ? `${S.fname} · ${n ? n + " tone(s) modificado(s)" : "sin cambios"}` : "Sin archivo";
+  $("file-info").textContent = S.bundle ? `${S.fname}${S.note ? " (" + S.note + ")" : ""} · ${n ? n + " tone(s) modificado(s)" : "sin cambios"}` : "Sin archivo";
   $("b-undo").disabled = !S.undo.length;
   $("b-revert").disabled = !S.bundle || !S.dirty.has(cur());
   $("b-save").disabled = !S.bundle;
@@ -746,12 +751,13 @@ function showDlg(title, lines) {
     el("button", { class: "pri", text: "Cerrar", onclick: () => ($("dlg").style.display = "none") }));
   $("dlg").style.display = "flex";
 }
-function openX3m(file) {
-  file.arrayBuffer().then((buf) => {
+function openX3m(file, note) {
+  return file.arrayBuffer().then((buf) => {
     try { S.bundle = new Bundle(buf); } catch (e) { showDlg("No se pudo abrir", [e.message]); return; }
-    S.orig = S.bundle.recs.map((r) => r.slice()); S.fname = file.name; S.undo = []; S.dirty = new Set(); S.q = ""; $("q").value = "";
+    S.orig = S.bundle.recs.map((r) => r.slice()); S.fname = file.name; S.note = note || ""; S.undo = []; S.dirty = new Set(); S.q = ""; $("q").value = "";
     S.ch = Math.max(0, S.bundle.recs.findIndex((r, i) => i % 2 === 0 && !Tone.isEmpty(r)) >> 1); S.tone = 0; S.blk = 0;
     $("q").disabled = false; renderList(); renderEdit(); status();
+
     $("list").querySelector(".row.sel")?.scrollIntoView({ block: "center" });
   });
 }
@@ -863,6 +869,45 @@ addEventListener("drop", (e) => {
   if (x3) openX3m(x3); else if (l6.length) addLib(l6);        // los .l6t soltados van a la biblioteca; ahí se aplican con «Aplicar»
 });
 renderEdit(); status();
+
+// ---- Pedalera: auxiliar local (bridge/xpedal_bridge.py) -----------------------------------------
+// El auxiliar avisa si la pedalera está conectada y entrega el último respaldo .x3m de GearBox (una copia, no el estado en vivo).
+const BR = { url: "http://127.0.0.1:47321", state: "none", key: "", info: null, busy: false };
+const fmtFecha = (t) => new Date(t * 1000).toLocaleString("es-GT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function pedalChip() {
+  const c = $("pedal");
+  const txt = { none: "Pedalera: sin auxiliar", off: "Pedalera: desconectada", on: "Pedalera: EN LÍNEA" }[BR.state];
+  c.textContent = txt; c.className = "chip " + (BR.state === "on" ? "on" : BR.state === "off" ? "off" : "");
+  c.title = BR.state === "none" ? "Abre el auxiliar de My Xpedal en tu computadora (bridge/xpedal_bridge.py) para detectar la pedalera"
+    : BR.state === "on" ? "La pedalera está conectada por USB" : "No se detecta la pedalera por USB";
+  const b = $("b-ped"); b.hidden = !(BR.state === "on" && BR.info?.bundle);
+}
+function cargarRespaldo(auto) {
+  const bi = BR.info?.bundle; if (!bi || BR.busy) return Promise.resolve(false);
+  BR.busy = true;
+  return fetch(BR.url + "/bundle", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+    .then((buf) => openX3m(new File([buf], bi.name), "respaldo de GearBox del " + fmtFecha(bi.mtime) + (auto ? ", cargado al detectar la pedalera" : "")))
+    .then(() => { BR.key = bi.name + "|" + bi.mtime; $("b-ped").classList.remove("pulse"); return true; })
+    .catch((e) => { showDlg("No se pudo cargar el respaldo", [e.message]); return false; })
+    .finally(() => { BR.busy = false; });
+}
+function pollPedal() {
+  if (typeof fetch !== "function") return;
+  if (document.hidden) return setTimeout(pollPedal, 4000);
+  fetch(BR.url + "/status", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    const antes = BR.state; BR.info = j; BR.state = j.online ? "on" : "off"; pedalChip();
+    if (BR.state === "on" && antes !== "on" && j.bundle) {
+      // Al conectarse: carga sola el respaldo si no hay nada abierto ni cambios sin guardar; si no, solo resalta el botón.
+      if (!S.bundle || (!S.dirty.size && !S.undo.length)) cargarRespaldo(true); else $("b-ped").classList.add("pulse");
+    }
+    setTimeout(pollPedal, 2500);
+  }).catch(() => { BR.state = "none"; BR.info = null; pedalChip(); setTimeout(pollPedal, 8000); });
+}
+$("b-ped").onclick = () => {
+  if (S.bundle && (S.dirty.size || S.undo.length) && !confirm("Hay cambios sin guardar. ¿Reemplazarlos con el respaldo de la pedalera?")) return;
+  cargarRespaldo(false);
+};
+pedalChip(); pollPedal();
 
 </script>
 </body>

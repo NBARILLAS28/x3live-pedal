@@ -37,7 +37,7 @@ function icon(nm, size) {
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
 const LIB = { items: [], tab: "b", q: "", rep: null };
-const S = { bundle: null, orig: null, fname: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
+const S = { bundle: null, orig: null, fname: "", note: "", ch: 0, tone: 0, blk: 0, undo: [], q: "", dirty: new Set() };
 const cur = () => S.ch * 2 + S.tone;
 const rec = () => S.bundle.recs[cur()];
 const same = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -50,7 +50,7 @@ function pushUndo(idxs) {
 }
 function status() {
   const n = S.dirty.size;
-  $("file-info").textContent = S.bundle ? `${S.fname} · ${n ? n + " tone(s) modificado(s)" : "sin cambios"}` : "Sin archivo";
+  $("file-info").textContent = S.bundle ? `${S.fname}${S.note ? " (" + S.note + ")" : ""} · ${n ? n + " tone(s) modificado(s)" : "sin cambios"}` : "Sin archivo";
   $("b-undo").disabled = !S.undo.length;
   $("b-revert").disabled = !S.bundle || !S.dirty.has(cur());
   $("b-save").disabled = !S.bundle;
@@ -281,12 +281,13 @@ function showDlg(title, lines) {
     el("button", { class: "pri", text: "Cerrar", onclick: () => ($("dlg").style.display = "none") }));
   $("dlg").style.display = "flex";
 }
-function openX3m(file) {
-  file.arrayBuffer().then((buf) => {
+function openX3m(file, note) {
+  return file.arrayBuffer().then((buf) => {
     try { S.bundle = new Bundle(buf); } catch (e) { showDlg("No se pudo abrir", [e.message]); return; }
-    S.orig = S.bundle.recs.map((r) => r.slice()); S.fname = file.name; S.undo = []; S.dirty = new Set(); S.q = ""; $("q").value = "";
+    S.orig = S.bundle.recs.map((r) => r.slice()); S.fname = file.name; S.note = note || ""; S.undo = []; S.dirty = new Set(); S.q = ""; $("q").value = "";
     S.ch = Math.max(0, S.bundle.recs.findIndex((r, i) => i % 2 === 0 && !Tone.isEmpty(r)) >> 1); S.tone = 0; S.blk = 0;
     $("q").disabled = false; renderList(); renderEdit(); status();
+
     $("list").querySelector(".row.sel")?.scrollIntoView({ block: "center" });
   });
 }
@@ -398,3 +399,42 @@ addEventListener("drop", (e) => {
   if (x3) openX3m(x3); else if (l6.length) addLib(l6);        // los .l6t soltados van a la biblioteca; ahí se aplican con «Aplicar»
 });
 renderEdit(); status();
+
+// ---- Pedalera: auxiliar local (bridge/xpedal_bridge.py) -----------------------------------------
+// El auxiliar avisa si la pedalera está conectada y entrega el último respaldo .x3m de GearBox (una copia, no el estado en vivo).
+const BR = { url: "http://127.0.0.1:47321", state: "none", key: "", info: null, busy: false };
+const fmtFecha = (t) => new Date(t * 1000).toLocaleString("es-GT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+function pedalChip() {
+  const c = $("pedal");
+  const txt = { none: "Pedalera: sin auxiliar", off: "Pedalera: desconectada", on: "Pedalera: EN LÍNEA" }[BR.state];
+  c.textContent = txt; c.className = "chip " + (BR.state === "on" ? "on" : BR.state === "off" ? "off" : "");
+  c.title = BR.state === "none" ? "Abre el auxiliar de My Xpedal en tu computadora (bridge/xpedal_bridge.py) para detectar la pedalera"
+    : BR.state === "on" ? "La pedalera está conectada por USB" : "No se detecta la pedalera por USB";
+  const b = $("b-ped"); b.hidden = !(BR.state === "on" && BR.info?.bundle);
+}
+function cargarRespaldo(auto) {
+  const bi = BR.info?.bundle; if (!bi || BR.busy) return Promise.resolve(false);
+  BR.busy = true;
+  return fetch(BR.url + "/bundle", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); })
+    .then((buf) => openX3m(new File([buf], bi.name), "respaldo de GearBox del " + fmtFecha(bi.mtime) + (auto ? ", cargado al detectar la pedalera" : "")))
+    .then(() => { BR.key = bi.name + "|" + bi.mtime; $("b-ped").classList.remove("pulse"); return true; })
+    .catch((e) => { showDlg("No se pudo cargar el respaldo", [e.message]); return false; })
+    .finally(() => { BR.busy = false; });
+}
+function pollPedal() {
+  if (typeof fetch !== "function") return;
+  if (document.hidden) return setTimeout(pollPedal, 4000);
+  fetch(BR.url + "/status", { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    const antes = BR.state; BR.info = j; BR.state = j.online ? "on" : "off"; pedalChip();
+    if (BR.state === "on" && antes !== "on" && j.bundle) {
+      // Al conectarse: carga sola el respaldo si no hay nada abierto ni cambios sin guardar; si no, solo resalta el botón.
+      if (!S.bundle || (!S.dirty.size && !S.undo.length)) cargarRespaldo(true); else $("b-ped").classList.add("pulse");
+    }
+    setTimeout(pollPedal, 2500);
+  }).catch(() => { BR.state = "none"; BR.info = null; pedalChip(); setTimeout(pollPedal, 8000); });
+}
+$("b-ped").onclick = () => {
+  if (S.bundle && (S.dirty.size || S.undo.length) && !confirm("Hay cambios sin guardar. ¿Reemplazarlos con el respaldo de la pedalera?")) return;
+  cargarRespaldo(false);
+};
+pedalChip(); pollPedal();

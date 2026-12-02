@@ -3,18 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>X3 Live Editor — editor offline de bundles .x3m</title>
+<title>My Xpedal — editor para la POD X3 Live</title>
 <style>/*__CSS__*/</style>
 </head>
 <body>
 <header>
-  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="12"/><path d="M9 19c2-7 4-7 5 0s3 7 4 0 2-4 5-2"/></svg><div>X3 LIVE EDITOR<small>POD X3 LIVE · OFFLINE</small></div></div>
+  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="12"/><path d="M9 19c2-7 4-7 5 0s3 7 4 0 2-4 5-2"/></svg><div>MY XPEDAL<small>POD X3 LIVE · EDITOR</small></div></div>
   <button id="b-open" class="pri">Abrir .x3m</button>
   <button id="b-save" disabled>Guardar copia .x3m</button>
   <button id="b-l6t" disabled>Importar .l6t al tone</button>
   <button id="b-exp" disabled>Exportar tone a .l6t</button>
   <button id="b-undo" disabled>Deshacer</button>
   <button id="b-revert" disabled>Revertir tone</button>
+  <button id="b-ped" hidden title="Abre el respaldo .x3m más reciente que GearBox guardó en tu computadora">Cargar respaldo de la pedalera</button>
+  <span id="pedal" class="chip">Pedalera: …</span>
   <span id="file-info">Sin archivo</span>
   <input type="file" id="f-x3m" accept=".x3m" hidden>
   <input type="file" id="f-l6t" accept=".l6t" hidden>
