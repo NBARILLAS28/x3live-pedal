@@ -162,6 +162,61 @@ function unitText(n, cat, name, v) {      // texto con unidades para perillas me
   return (100 * v).toFixed(0) + " %";
 }
 
+// ---- EQ general: bloque EQ de cada tone (cat 524, id 2, 4 bandas; medido en GearBox) ---------------
+// Banda k: Freq = TAG0+2k, Gain = TAG0+2k+1. Gain: dB = -12.8 + 25.4·v (0 dB = v 0.50394). Freq: rangos medidos (v=0 -> v=1); la curva
+// intermedia no es lineal salvo en la banda 1, así que la frecuencia se maneja como posición 0-100 %.
+const EQ_CAT = 524, EQ_ID = 2, EQ_DB_MIN = -12.8, EQ_DB_MAX = 12.6, EQ_FLAT = 12.8 / 25.4;
+const EQ_BANDS = [["Banda 1", "50 – 690 Hz"], ["Banda 2", "50 Hz – 6 kHz"], ["Banda 3", "100 Hz – 11.3 kHz"], ["Banda 4", "500 Hz – 9.3 kHz"]];
+const EQ_DEF_FREQ = [0.079, 0.22, 0.283, 0.512];          // posiciones que traen tus tones
+const eqFreqTag = (k) => TAG0 + 2 * k, eqGainTag = (k) => TAG0 + 2 * k + 1;
+const dbToEq = (db) => f32(Math.min(1, Math.max(0, (db + 12.8) / 25.4)));
+// Registros afectados: "tone" (el actual), "canal" (Tone 1 + 2), "banco" (4 canales) o "todos". Solo tones con contenido.
+function eqTargets(recs, cur, kind) {
+  const ch = cur >> 1, b0 = (ch >> 2) << 2, out = [];
+  const add = (i) => { if (!Tone.isEmpty(recs[i])) out.push(i); };
+  if (kind === "tone") add(cur);
+  else if (kind === "canal") { add(ch * 2); add(ch * 2 + 1); }
+  else if (kind === "banco") { for (let c = b0; c < b0 + 4; c++) { add(c * 2); add(c * 2 + 1); } }
+  else for (let i = 0; i < recs.length; i++) add(i);
+  return out;
+}
+// opt = { mode: "set" | "add", bands: [{ db, freq } x4] (null/undefined = no tocar), power: "on" | "off" | null }
+//   set: fija la ganancia (dB) y/o la posición de frecuencia (0-1). add: suma dB a lo que ya tiene el tone y conserva sus frecuencias.
+// Devuelve { changed, clipped }; si no hay nada que cambiar no escribe ni un byte.
+function applyGeneralEq(rec, opt) {
+  const n = DATA.blocks.indexOf("eq"), rep = { changed: false, clipped: 0 };
+  const bands = opt.bands || [], touches = bands.some((b) => b && ((b.db != null && (opt.mode !== "add" || b.db !== 0)) || (opt.mode !== "add" && b.freq != null)));
+  const before = new Uint8Array(rec.subarray(Blk.base(n), Blk.base(n) + BLKSZ));   // copia real (Buffer.slice de Node es una vista)
+  if (touches) {
+    const h = Blk.head(rec, n);
+    if (h.cat !== EQ_CAT || h.id !== EQ_ID) {            // bloque vacío o de otro modelo: se deja como 4-Band EQ plano
+      Blk.setIdCat(rec, n, EQ_CAT, EQ_ID); Blk.setPos(rec, n, 3, 4);
+      Blk.setParams(rec, n, [0, 1, 2, 3].flatMap((k) => [[eqFreqTag(k), f32(EQ_DEF_FREQ[k])], [eqGainTag(k), f32(EQ_FLAT)]]));
+    }
+    const cur = new Map(Blk.params(rec, n)), val = (t, d) => (cur.has(t) ? cur.get(t) : d);
+    bands.slice(0, 4).forEach((b, k) => {
+      if (!b) return;
+      if (b.db != null) {
+        const t = eqGainTag(k), v0 = val(t, EQ_FLAT);
+        let v;
+        if (opt.mode === "add") {
+          if (!b.db) return;
+          const raw = v0 + b.db / 25.4; v = f32(Math.min(1, Math.max(0, raw))); if (raw < 0 || raw > 1) rep.clipped++;
+        } else { const raw = (b.db + 12.8) / 25.4; v = dbToEq(b.db); if (raw < 0 || raw > 1) rep.clipped++; }
+        if (Math.abs(v - v0) > 1e-7 || !cur.has(t)) Blk.setParam(rec, n, t, v);
+      }
+      if (opt.mode !== "add" && b.freq != null) {
+        const t = eqFreqTag(k), v = f32(Math.min(1, Math.max(0, b.freq)));
+        if (Math.abs(v - val(t, -1)) > 1e-7) Blk.setParam(rec, n, t, v);
+      }
+    });
+  }
+  if (opt.power === "on" || opt.power === "off") Blk.setOn(rec, n, opt.power === "on");
+  rep.changed = !same8(before, rec.subarray(Blk.base(n), Blk.base(n) + BLKSZ));
+  return rep;
+}
+function same8(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+
 // ---- .l6t ---------------------------------------------------------------------------------------
 const L6_TEMPO = 0x3f200001;
 const L6_CATBLOCK = { 2: "amp", 3: "amp", 4: "amp", 0x102: "cab", 0x103: "cab", 0x200: "stomp", 0x205: "stomp", 0x20a: "stomp",
@@ -307,4 +362,4 @@ function exportL6t(rec, date) {
 }
 
 if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
-  chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+  chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC, applyGeneralEq, eqTargets, dbToEq, EQ_BANDS, EQ_DEF_FREQ, EQ_FLAT, EQ_DB_MIN, EQ_DB_MAX };

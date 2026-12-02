@@ -7,6 +7,7 @@
   Verificado con 19 bundles de GearBox: releer y reescribir da bytes idénticos.
 - **Fase 1b: `.l6t`** — lectura verificada (8/8 presets) e importación a un tone del `.x3m`, validada abriendo el resultado en GearBox con la pedalera conectada.
 - **Fase 2a (hecha): interfaz gráfica** — `gui/my-xpedal.html`, un solo archivo que se abre con doble clic en Chrome/Edge/Safari (Windows y Mac, sin instalar nada). Biblioteca de 128 canales, cadena de señal con antes/después del amp, perillas con unidades, modelos, importar/exportar `.l6t`, biblioteca de tones `.l6t` (varios a la vez, «Aplicar» al tone actual), arrastrar Mod/Delay/Reverb/Vol/FX Loop entre antes y después del amp, deshacer y guardar copia. La lógica (`gui/core.js`) está probada contra `x3lib` (`tests/test_gui.js`).
+- **EQ general (nuevo):** botón «EQ general…» que ajusta el bloque EQ (4 bandas) de varios tones a la vez: sumar dB (conserva las frecuencias de cada tone) o fijar valores, con presets, alcance (tone, canal, banco o todo el archivo) y un solo «Deshacer». Pruebas: `tests/test_eq.js`.
 - **Auxiliar local (nuevo): `bridge/`** — detecta cuando la pedalera está conectada por USB y, al conectarla, My Xpedal carga solo el último respaldo `.x3m` de GearBox (es una copia, no el estado en vivo). Ver [`bridge/LEEME.md`](bridge/LEEME.md). Pruebas: `tests/test_bridge.py`, `tests/test_bridge_ui.js`.
 - **Pendiente:** lectura en vivo de la memoria de la pedalera y edición por USB con el protocolo ya decodificado (Fase 3).
 
@@ -17,6 +18,7 @@
 
 ## Interfaz gráfica
     python tools/build_gui.py                      # regenera gui/my-xpedal.html
+    node tests/test_eq.js "<bundle.x3m>"   # EQ general (el bundle es opcional)
     node tests/test_gui.js "<carpeta con .x3m/.l6t>"   # JS == Python, byte a byte (incluye exportar .l6t)
     npm i jsdom && node tests/test_ui.js "<bundle.x3m>" "<carpeta con .l6t>"   # botones, biblioteca y arrastrar bloques
 
