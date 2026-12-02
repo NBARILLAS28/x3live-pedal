@@ -438,3 +438,67 @@ $("b-ped").onclick = () => {
   cargarRespaldo(false);
 };
 pedalChip(); pollPedal();
+
+// ---- Pedalera EN VIVO (solo lectura) -------------------------------------------------------------
+// Con la pedalera en WinUSB, el auxiliar entrega por /live lo que ella manda al mover perillas, cambiar de tone o el Vol Trim.
+// Esta franja solo MUESTRA: no cambia el tone abierto en el editor ni manda nada a la pedalera.
+const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false };
+const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
+  ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
+  ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
+const LV_TRIM_ID = 37;   // Tone 1+2 Vol Trim, en dB, pasos de 0.5
+function lvArc(r, a0, a1) {
+  const p = (a) => [20 + r * Math.sin(a * Math.PI / 180), 20 - r * Math.cos(a * Math.PI / 180)].map((x) => x.toFixed(2));
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+}
+function lvBuild() {
+  const el = $("live"); if (LV.built) return; LV.built = true;
+  el.innerHTML = '<span class="lv-tag"><i></i>EN VIVO · SOLO LECTURA</span>'
+    + '<div class="lv-tone"><small>TONE</small><span id="lv-tone">—</span></div><div class="lv-knobs">'
+    + LV_KNOBS.map(([n], i) => `<div class="lk na" id="lk${i}" title="${n === "Tone Vol" ? "Probablemente la perilla Tone Volume (por confirmar)" : n}">`
+      + `<svg viewBox="0 0 40 40"><path class="tr" d="${lvArc(16, -135, 135)}" fill="none" stroke-width="4" stroke-linecap="round"/>`
+      + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
+      + `${n}<b>—</b></div>`).join("") + '</div>'
+    + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
+}
+function lvDial(i, v) {
+  const el = $("lk" + i); if (!el) return;
+  if (v == null) { el.classList.add("na"); el.querySelector("b").textContent = "—"; return; }
+  const a = -135 + 270 * Math.max(0, Math.min(1, v));
+  el.classList.remove("na");
+  el.querySelector(".va").setAttribute("d", v <= 0.001 ? "" : lvArc(16, -135, a));
+  const r = a * Math.PI / 180;
+  const pt = el.querySelector(".pt");
+  pt.setAttribute("x1", (20 + 5 * Math.sin(r)).toFixed(2)); pt.setAttribute("y1", (20 - 5 * Math.cos(r)).toFixed(2));
+  pt.setAttribute("x2", (20 + 11 * Math.sin(r)).toFixed(2)); pt.setAttribute("y2", (20 - 11 * Math.cos(r)).toFixed(2));
+  el.querySelector("b").textContent = Math.round(v * 100) + "%";
+}
+function liveShow(on) { const el = $("live"); if (!el || el.hidden === !on) return; if (on) lvBuild(); el.hidden = !on; }
+function liveApply(j) {
+  lvBuild();
+  const pe = {}; for (const p of j.perillas || []) pe[p.bloque + "/" + p.grupo + "/" + p.tag] = p.valor;
+  LV_KNOBS.forEach(([, b, g, t], i) => {
+    const k = b + "/" + g + "/" + t, v = pe[k];
+    if (v !== LV.vals[k]) {
+      if (LV.vals[k] !== undefined && v !== undefined) {
+        const el = $("lk" + i); el.classList.add("hot"); clearTimeout(LV.hot[k]); LV.hot[k] = setTimeout(() => el.classList.remove("hot"), 600);
+      }
+      LV.vals[k] = v; lvDial(i, v);
+    }
+  });
+  const tr = (j.params || {})[LV_TRIM_ID];
+  if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
+  const tn = (j.tones || []).slice(-1)[0] || "";
+  if (tn !== LV.tone) { LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; }
+}
+function pollVivo() {
+  if (typeof fetch !== "function") return;
+  const ok = BR.state === "on" && BR.info && BR.info.live && BR.info.live.connected;
+  if (!ok) { liveShow(false); LV.seq = -1; return setTimeout(pollVivo, 1000); }
+  if (document.hidden) return setTimeout(pollVivo, 2000);
+  fetch(BR.url + "/live?desde=" + (LV.seq >= 0 ? LV.seq : 99999999), { cache: "no-store" }).then((r) => r.json()).then((j) => {
+    LV.seq = j.seq; liveShow(true); liveApply(j); setTimeout(pollVivo, 120);
+  }).catch(() => { liveShow(false); LV.seq = -1; setTimeout(pollVivo, 1500); });
+}
+pollVivo();

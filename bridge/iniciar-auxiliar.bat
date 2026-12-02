@@ -9,4 +9,6 @@ if not defined PY (
   pause
   exit /b 1
 )
+rem Lectura en vivo (WinUSB): necesita pyusb y libusb-package (se instalan solo para tu usuario)
+%PY% -m pip install --user --quiet pyusb libusb-package >nul 2>nul
 start "My Xpedal auxiliar" /min cmd /k %PY% "%~dp0xpedal_bridge.py"
