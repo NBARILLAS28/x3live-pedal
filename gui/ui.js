@@ -39,7 +39,7 @@ function note(msg) {                       // aviso breve, no bloquea
   if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.append(t); }
   t.textContent = msg; t.classList.add("on"); clearTimeout(note.h); note.h = setTimeout(() => t.classList.remove("on"), 7000);
 }
-const EXP_MSG = "Compresor movido: esa posición es EXPERIMENTAL (no confirmada en la pedalera). Úsala solo en archivos de prueba; no la envíes a la pedalera todavía.";
+const EXP_MSG = "Orden de la cadena cambiado. Es EXPERIMENTAL: no está confirmado que la pedalera respete un orden distinto del de fábrica. Úsalo en archivos de prueba; no lo envíes a la pedalera todavía.";
 const SEG = { 2: ["pre", "ANTES DEL AMP"], 3: ["amp", "AMP · CAB · EQ"], 5: ["post", "DESPUÉS DEL AMP"] };
 
 const LIB = { items: [], tab: "b", q: "", rep: null };
@@ -190,15 +190,12 @@ function lane(t) {
   const mkGroup = (cls, label, list, g) => {
     const grp = el("div", { class: "grp " + cls }, el("div", { class: "glab", text: label }),
       el("div", { class: "tiles" + (list.length ? "" : " empty") }, list.length ? list.map((b) => tile(b, t)) : "suelta aquí"));
-    if (g === 2 || g === 5) {          // zona de destino: arrastrar Mod/Delay/Reverb/Vol/FX Loop entre ANTES y DESPUÉS del amp
-      const ok = () => D_.drag && D_.drag.t === t && D_.drag.group !== g;
-      grp.addEventListener("dragover", (e) => { if (ok()) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; grp.classList.add("over"); } });
+    if (g === 2 || g === 5) {          // zona de destino: soltar en el espacio vacío = al final de la zona
+      grp.addEventListener("dragover", (e) => { if (canDrop(t, g)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; grp.classList.add("over"); } });
       grp.addEventListener("dragleave", (e) => { if (!grp.contains(e.relatedTarget)) grp.classList.remove("over"); });
       grp.addEventListener("drop", (e) => {
-        grp.classList.remove("over"); if (!ok()) return; e.preventDefault(); e.stopPropagation();
-        const { n, nm } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
-        act((x) => Blk.setPos(x, n, ...POS[nm][g === 2 ? "pre" : "post"]));
-        if (POS[nm].exp) note(EXP_MSG);
+        grp.classList.remove("over"); if (!canDrop(t, g)) return; e.preventDefault(); e.stopPropagation();
+        dropBlock(t, g, Infinity);
       });
     }
     return grp;
@@ -209,18 +206,35 @@ function lane(t) {
   L.append(chain);
   return L;
 }
+// ¿se puede soltar el bloque arrastrado en la zona g (2 = antes, 5 = después) de este tone?
+const canDrop = (t, g) => !!D_.drag && D_.drag.t === t && (D_.drag.group === g || !!POS[D_.drag.nm]);
+// mueve el bloque arrastrado a la zona g en la posición idx entre los demás bloques de la zona
+function dropBlock(t, g, idx) {
+  const { n } = D_.drag; D_.drag = null; S.tone = t; S.blk = n;
+  act((x) => moveBlock(x, n, g, idx));
+  note(EXP_MSG);
+}
 function tile(b, t) {
   const [c, lab] = BLK[b.nm], sel = S.tone === t && S.blk === b.n;
-  const mov = !!POS[b.nm] && (b.group === 2 || b.group === 5), exp = mov && !!POS[b.nm].exp;
+  const mov = b.group === 2 || b.group === 5, exp = mov && !!(POS[b.nm] && POS[b.nm].exp);
   const w = el("div", { class: "tw" + (sel ? " sel" : "") + (b.on ? "" : " off") + (exp ? " exp" : ""), "data-nm": b.nm, style: `--bc:${c}`, draggable: mov ? "true" : false,
-    title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para moverlo antes/después del amp" + (exp ? " (EXPERIMENTAL)" : "") : ""),
+    title: `${lab}: ${modelName(b.n, b.cat, b.id)}` + (mov ? " · arrástralo para cambiar su orden" + (POS[b.nm] ? " o pasarlo al otro lado del amp" : "") + " (EXPERIMENTAL)" : ""),
     onclick: () => { S.tone = t; S.blk = b.n; renderEdit(); status(); } },
     el("div", { class: "tile" }, icon(b.nm, 30), el("span", { class: "led", title: b.on ? "Encendido (clic para apagar)" : "Apagado (clic para encender)",
       onclick: (ev) => { ev.stopPropagation(); S.tone = t; const i = S.ch * 2 + t; pushUndo([i]); Blk.setOn(S.bundle.recs[i], b.n, !b.on); touched(i); renderEdit(); } })),
     el("div", { class: "tcap", text: lab }));
   if (mov) {
     w.addEventListener("dragstart", (e) => { D_.drag = { t, n: b.n, nm: b.nm, group: b.group }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.nm); w.classList.add("dragging"); });
-    w.addEventListener("dragend", () => { D_.drag = null; w.classList.remove("dragging"); document.querySelectorAll(".grp.over").forEach((g) => g.classList.remove("over")); });
+    w.addEventListener("dragend", () => { D_.drag = null; w.classList.remove("dragging"); document.querySelectorAll(".grp.over,.tw.dl,.tw.dr").forEach((g) => g.classList.remove("over", "dl", "dr")); });
+    // soltar sobre otro bloque: se coloca antes (mitad izquierda) o después (mitad derecha) de él
+    const lado = (e) => { const r = w.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? "dl" : "dr"; };
+    w.addEventListener("dragover", (e) => { if (!canDrop(t, b.group) || D_.drag.n === b.n) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; w.classList.remove("dl", "dr"); w.classList.add(lado(e)); });
+    w.addEventListener("dragleave", () => w.classList.remove("dl", "dr"));
+    w.addEventListener("drop", (e) => {
+      w.classList.remove("dl", "dr"); if (!canDrop(t, b.group) || D_.drag.n === b.n) return; e.preventDefault(); e.stopPropagation();
+      const dest = chainOrder(S.bundle.recs[S.ch * 2 + t]).filter((x) => x.group === b.group && x.n !== D_.drag.n);
+      dropBlock(t, b.group, dest.findIndex((x) => x.n === b.n) + (lado(e) === "dr" ? 1 : 0));
+    });
   }
   return w;
 }

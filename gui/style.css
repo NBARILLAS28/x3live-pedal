@@ -142,3 +142,4 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(620px,92vw);background:#2a1c08;border:1px solid #ff7a1a;color:#ffd9b0;padding:10px 14px;border-radius:10px;font-size:13px;z-index:20;display:none;box-shadow:0 6px 24px #000a}
 #toast.on{display:block}
 .tw.exp .tile{border-style:dashed;border-color:#ff7a1a}
+.tw.dl{box-shadow:-4px 0 0 0 #ff7a1a}.tw.dr{box-shadow:4px 0 0 0 #ff7a1a}

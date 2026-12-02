@@ -155,6 +155,29 @@ function chainOrder(rec) {                // bloques ordenados (grupo, slot) par
   return DATA.blocks.map((nm, n) => ({ n, nm, ...Blk.head(rec, n) }))
     .sort((a, b) => ((rank[a.group] ?? 9) - (rank[b.group] ?? 9)) || a.slot - b.slot || a.n - b.n);
 }
+// Mueve el bloque n al grupo `group` (2 = antes del amp, 5 = después) en la posición `idx` (0 = el primero) entre los demás bloques de ese grupo.
+// El orden dentro de un grupo lo da el "slot". Los números de slot de cada grupo son siempre los de fábrica de sus bloques (SLOT0 / POS),
+// repartidos según el orden pedido; así el resultado solo depende del orden y volver al orden original deja el tone idéntico.
+// EXPERIMENTAL: no está comprobado que la pedalera respete un orden distinto del de fábrica.
+const SLOT0 = { gate: [2, 0], wah: [2, 2], stomp: [2, 3], comp: [5, 0] };
+const slotDeFabrica = (nm, group, actual) => {
+  const p = POS[nm] ? POS[nm][group === 2 ? "pre" : "post"] : SLOT0[nm];
+  return p && p[0] === group ? p[1] : actual;
+};
+function moveBlock(rec, n, group, idx) {
+  const h = Blk.head(rec, n), nm = DATA.blocks[n];
+  if (group !== 2 && group !== 5) throw new Error("solo se puede mover dentro de ANTES o DESPUÉS del amp");
+  if (h.group !== group && !POS[nm]) throw new Error(nm + " no puede cambiar de lado del amp");
+  const reparte = (g, lista) => {
+    const slots = lista.map((b) => slotDeFabrica(b.nm, g, b.slot)).sort((x, y) => x - y);
+    lista.forEach((b, i) => Blk.setPos(rec, b.n, g, slots[i]));
+  };
+  const antes = chainOrder(rec);
+  const destino = antes.filter((b) => b.group === group && b.n !== n);
+  destino.splice(Math.max(0, Math.min(idx, destino.length)), 0, { n, nm });
+  reparte(group, destino);
+  if (h.group !== group && (h.group === 2 || h.group === 5)) reparte(h.group, antes.filter((b) => b.group === h.group && b.n !== n));
+}
 const f32 = (x) => Math.fround(x);
 const delayMs = (v) => 20 + 1980 * v, modHz = (v) => 0.10 + 14.9 * v, eqDb = (v) => -12.8 + 25.4 * v;
 function unitText(n, cat, name, v) {      // texto con unidades para perillas medidas en GearBox
@@ -310,4 +333,4 @@ function exportL6t(rec, date) {
 }
 
 if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
-  chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+  chainOrder, moveBlock, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
