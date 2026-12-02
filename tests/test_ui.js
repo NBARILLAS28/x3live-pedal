@@ -1,6 +1,6 @@
 // Prueba de interfaz en jsdom (requiere: npm i jsdom). Uso: node tests/test_ui.js <bundle.x3m> <carpeta con .l6t>
 const fs=require("fs"), path=require("path"), {JSDOM}=require("jsdom");
-const html=fs.readFileSync(path.join(__dirname,"../gui/x3live-editor.html"),"utf8");
+const html=fs.readFileSync(path.join(__dirname,"../gui/my-xpedal.html"),"utf8");
 const [bundle, l6dir]=[process.argv[2], process.argv[3]];
 const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"http://localhost/"});
 const w=dom.window, d=w.document; let bad=0; const ok=(c,m)=>{ if(!c){bad++;console.log("FALLA:",m);} };

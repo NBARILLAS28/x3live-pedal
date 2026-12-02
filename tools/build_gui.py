@@ -1,4 +1,4 @@
-"""Genera gui/data.json (tablas de x3data) y gui/x3live-editor.html (un solo archivo, sin dependencias)."""
+"""Genera gui/data.json (tablas de x3data) y gui/my-xpedal.html (un solo archivo, sin dependencias)."""
 import json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,7 +37,7 @@ def main():
                 .replace("/*__DATA__*/", "const DATA = " + json.dumps(data, ensure_ascii=False) + ";")
                 .replace("/*__CORE__*/", rd("core.js"))
                 .replace("/*__UI__*/", rd("ui.js")))
-    out = os.path.join(gui, "x3live-editor.html")
+    out = os.path.join(gui, "my-xpedal.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
     pub = os.path.join(ROOT, "public")                      # carpeta que publica Cloudflare Workers (assets estáticos)
