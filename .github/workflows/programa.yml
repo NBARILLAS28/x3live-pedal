@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+  pull_request:                       # al abrir/actualizar un PR que toque el auxiliar o la interfaz, comprueba que el .exe se construye
+    paths: ["bridge/**", "public/**", "gui/**", "tools/**", ".github/workflows/programa.yml"]
 
 permissions:
   contents: write
