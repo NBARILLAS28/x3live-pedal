@@ -98,6 +98,16 @@ ok(get("/live?desde=0", "https://malo.example")[0] == 403, "/live rechaza origen
 sim = B.Vivo(); threading.Thread(target=sim.simular, daemon=True).start(); time.sleep(0.5); sim.parar.set()
 ok(sim.conectado and 37 in sim.params and len(sim.perillas) == 7 and sim.tones[-1] == "Tone simulado", "--simular genera 7 perillas, Vol Trim y tone")
 
+# ---- un solo programa: sirve la interfaz y se cierra solo ----
+s, h, b = get("/", None)
+ok(s == 200 and h.get("Content-Type", "").startswith("text/html") and b"My Xpedal" in b and b"pollVivo" in b, "GET / entrega la interfaz con la franja EN VIVO")
+ok(get("/index.html", None)[0] == 200, "GET /index.html")
+ok(get("/", None, host="evil.example:47399")[0] == 403, "la interfaz tampoco se sirve a un Host ajeno")
+e2 = B.Estado(tmp, "POD X3-*.x3m", "", True)
+t0 = e2.inicio
+ok(not e2.debe_cerrar(t0 + 10) and e2.debe_cerrar(t0 + B.GRACIA_ARRANQUE + 1), "si nadie abre la página, se cierra tras la gracia de arranque")
+e2.tocar(); u = e2.ultimo
+ok(not e2.debe_cerrar(u + 30) and e2.debe_cerrar(u + B.GRACIA_CIERRE + 1), "tras usarlo, se cierra ~1 min después de cerrar la ventana")
 srv.shutdown()
 print(f"{bad} FALLAS" if bad else "BRIDGE OK")
 sys.exit(1 if bad else 0)

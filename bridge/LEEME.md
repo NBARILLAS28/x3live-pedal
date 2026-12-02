@@ -24,3 +24,7 @@ Programa pequeño (Python 3.8+, sin instalar nada más) que corre **en tu comput
 - Con WinUSB solo un programa puede usar el pedal a la vez: cierra la sonda (`sonda_usb.py`) mientras corre el auxiliar.
 - Si tienes otro aparato Line 6 conectado, también contará como «en línea»; usa `--filtro` para afinarlo.
 - Probado con la X3 Live real en Windows (aparece como «Line 6 POD X3 Live», VID_0E41 PID_414B). En Mac y Linux solo se probó con salidas de ejemplo.
+
+## Programa único (v1.4)
+- `python xpedal_bridge.py --abrir` (o `MyXpedal.exe`, que lo hace solo): abre My Xpedal en su propia ventana (Chrome o Edge en modo aplicación) servida por el mismo auxiliar en `http://127.0.0.1:47321/`, y se cierra solo ~1 minuto después de cerrar la ventana. `--sin-abrir` lo deja corriendo sin ventana.
+- Si ya estaba corriendo, abrirlo otra vez solo abre otra ventana.

@@ -11,11 +11,11 @@ El .x3m sigue siendo una COPIA guardada; lo en vivo son los cambios que ocurren 
 Requiere Python 3.8+; la lectura en vivo necesita además:  python -m pip install --user pyusb libusb-package
 Uso:  python xpedal_bridge.py   (Ctrl+C para cerrar)
 """
-import argparse, collections, glob, json, os, platform, re, struct, subprocess, sys, threading, time
+import argparse, collections, glob, json, os, platform, re, shutil, struct, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.3"
+VERSION = "1.4"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -285,12 +285,61 @@ def ultimo_respaldo(carpeta, patron):
 
 
 # ---- Servidor local -----------------------------------------------------------------------------
+def leer_gui():
+    """La interfaz de My Xpedal (un solo HTML). En el .exe va empaquetada; desde el código se busca en el repo."""
+    base = getattr(sys, "_MEIPASS", None)
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    for p in ([os.path.join(base, "index.html")] if base else []) + [
+            os.path.join(aqui, "my-xpedal.html"), os.path.join(aqui, "..", "public", "index.html"),
+            os.path.join(aqui, "..", "gui", "my-xpedal.html")]:
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                return f.read()
+    return None
+
+
+def abrir_ventana(url):
+    """Abre My Xpedal en una ventana propia (Chrome o Edge en modo aplicación); si no hay, el navegador normal."""
+    cands = []
+    if os.name == "nt":
+        for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+            b = os.environ.get(var)
+            if b:
+                cands += [os.path.join(b, "Google", "Chrome", "Application", "chrome.exe"),
+                          os.path.join(b, "Microsoft", "Edge", "Application", "msedge.exe")]
+    elif sys.platform == "darwin":
+        cands += ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"]
+    else:
+        cands += [shutil.which(n) or "" for n in ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")]
+    for exe in cands:
+        if exe and os.path.isfile(exe):
+            try:
+                subprocess.Popen([exe, "--app=" + url, "--window-size=1320,860"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except OSError:
+                continue
+    return webbrowser.open(url)
+
+
+GRACIA_ARRANQUE, GRACIA_CIERRE = 45.0, 60.0     # segundos: sin ninguna página al arrancar / sin página después de usarla
+
+
 class Estado:
     def __init__(self, carpeta, patron, filtro, falso):
         self.carpeta, self.patron, self.filtro, self.falso = carpeta, patron, filtro.lower(), falso
         self.devs, self.lock = [], threading.Lock()
         self.parar = threading.Event()
         self.vivo = Vivo()
+        self.inicio, self.ultimo, self.visto = time.time(), 0.0, False     # para cerrarse solo al cerrar la ventana
+
+    def tocar(self):
+        self.ultimo, self.visto = time.time(), True
+
+    def debe_cerrar(self, ahora=None):
+        """True si ya no hay ninguna página usando el auxiliar (la ventana se cerró, o nunca llegó a abrirse)."""
+        ahora = time.time() if ahora is None else ahora
+        return ahora - (self.ultimo if self.visto else self.inicio) > (GRACIA_CIERRE if self.visto else GRACIA_ARRANQUE)
 
     def refrescar(self):
         devs = [{"id": "fake", "name": "POD X3 Live (simulada)"}] if self.falso else detect_devices()
@@ -368,6 +417,12 @@ def crear_servidor(estado, puerto, origenes_extra=()):
             if not (self._host_ok() and ok):
                 return self._fin(403, "text/plain", b"origen no permitido")
             ruta = self.path.split("?")[0]
+            estado.tocar()
+            if ruta in ("/", "/index.html"):                      # la interfaz misma: así todo es UN programa (mismo origen, sin permisos extra)
+                gui = leer_gui()
+                if gui is None:
+                    return self._fin(404, "text/plain", b"no encuentro la interfaz (my-xpedal.html)")
+                return self._fin(200, "text/html; charset=utf-8", gui)
             if ruta == "/status":
                 return self._fin(200, "application/json", json.dumps(estado.estado()).encode(), o)
             if ruta == "/live":
@@ -399,12 +454,18 @@ def main():
     ap.add_argument("--origen", action="append", default=[], help="otro origen web permitido (opcional)")
     ap.add_argument("--simular", action="store_true", help="simula la pedalera conectada (para pruebas)")
     ap.add_argument("--sin-vivo", action="store_true", help="no leer la pedalera por USB (solo detección y respaldo .x3m)")
+    ap.add_argument("--abrir", action="store_true", help="abre My Xpedal en su propia ventana y el auxiliar se cierra solo al cerrarla (es lo normal en el .exe)")
+    ap.add_argument("--sin-abrir", action="store_true", help="no abrir ventana ni cerrarse solo (el auxiliar queda corriendo)")
     a = ap.parse_args()
+    abrir = (a.abrir or bool(getattr(sys, "frozen", False))) and not a.sin_abrir        # el .exe abre la ventana solo
+    url = f"http://127.0.0.1:{a.puerto}/"
     est = Estado(a.carpeta, a.patron, a.filtro, a.simular)
     try:
         srv = crear_servidor(est, a.puerto, a.origen)
     except OSError:
         print(f"El puerto {a.puerto} ya está en uso: el auxiliar de My Xpedal probablemente ya está corriendo. No hace falta abrirlo otra vez.")
+        if abrir:
+            abrir_ventana(url)
         return 0
     est.refrescar()
     threading.Thread(target=est.bucle, daemon=True).start()
@@ -412,7 +473,15 @@ def main():
         threading.Thread(target=est.vivo.simular, daemon=True).start()
     elif not a.sin_vivo:
         threading.Thread(target=est.vivo.hilo, daemon=True).start()
-    print(f"My Xpedal auxiliar {VERSION} — escuchando en http://127.0.0.1:{a.puerto}")
+    print(f"My Xpedal auxiliar {VERSION} — escuchando en {url}")
+    if abrir:
+        abrir_ventana(url)
+        def vigilar():                      # sin ventana abierta, el programa termina solo
+            while not est.parar.wait(5.0):
+                if est.debe_cerrar():
+                    srv.shutdown()
+                    return
+        threading.Thread(target=vigilar, daemon=True).start()
     print(f"Carpeta de respaldos: {a.carpeta}")
     print("Pedalera:", ", ".join(d["name"] or d["id"] for d in est.devs) or "no detectada")
     try:

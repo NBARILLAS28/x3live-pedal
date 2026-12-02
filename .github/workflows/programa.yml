@@ -1,0 +1,52 @@
+name: Programa (MyXpedal.exe)
+
+# Construye "MyXpedal.exe": UN solo programa (auxiliar USB + interfaz), sin instalar Python.
+# - A mano: pestaña Actions > "Programa (MyXpedal.exe)" > Run workflow  -> baja el .exe del resultado (Artifacts).
+# - Al subir una etiqueta v* (por ejemplo v1.0.0) también lo adjunta a una Release.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencias
+        run: python -m pip install --upgrade pip pyinstaller pyusb libusb-package
+      - name: Pruebas del auxiliar
+        run: python tests/test_bridge.py
+      - name: Regenerar la interfaz
+        run: python tools/build_gui.py
+      - name: Construir MyXpedal.exe
+        shell: bash
+        run: |
+          pyinstaller --onefile --noconsole --name MyXpedal \
+            --add-data "public/index.html;." \
+            --collect-all libusb_package --collect-submodules usb \
+            bridge/xpedal_bridge.py
+      - name: Comprobar que arranca (modo simulado)
+        shell: bash
+        run: |
+          ./dist/MyXpedal.exe --simular --sin-abrir --puerto 47555 &
+          sleep 8
+          curl -fsS http://127.0.0.1:47555/status | tee status.json
+          curl -fsS http://127.0.0.1:47555/ | grep -q "pollVivo"
+          curl -fsS "http://127.0.0.1:47555/live?desde=0" | grep -q "perillas"
+          taskkill //F //IM MyXpedal.exe || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyXpedal-windows
+          path: dist/MyXpedal.exe
+      - name: Adjuntar a la Release (solo con etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MyXpedal.exe
