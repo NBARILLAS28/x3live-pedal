@@ -210,9 +210,13 @@ def main():
     ap.add_argument("--simular", action="store_true", help="simula la pedalera conectada (para pruebas)")
     a = ap.parse_args()
     est = Estado(a.carpeta, a.patron, a.filtro, a.simular)
+    try:
+        srv = crear_servidor(est, a.puerto, a.origen)
+    except OSError:
+        print(f"El puerto {a.puerto} ya está en uso: el auxiliar de My Xpedal probablemente ya está corriendo. No hace falta abrirlo otra vez.")
+        return 0
     est.refrescar()
     threading.Thread(target=est.bucle, daemon=True).start()
-    srv = crear_servidor(est, a.puerto, a.origen)
     print(f"My Xpedal auxiliar {VERSION} — escuchando en http://127.0.0.1:{a.puerto}")
     print(f"Carpeta de respaldos: {a.carpeta}")
     print("Pedalera:", ", ".join(d["name"] or d["id"] for d in est.devs) or "no detectada")

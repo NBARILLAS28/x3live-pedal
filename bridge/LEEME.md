@@ -8,13 +8,14 @@ Programa pequeño (Python 3.8+, sin instalar nada más) que corre **en tu comput
 **Límite importante:** el `.x3m` es una *copia guardada*, no lo que tiene la pedalera en este momento. Leer la memoria viva por USB todavía no está hecho (falta mapear el canal de lectura). Para que el respaldo esté al día, haz BUNDLE SAVE en GearBox antes de editar.
 
 ## Uso
-- Windows: doble clic en `iniciar-auxiliar.bat` (o `python xpedal_bridge.py`). Para que arranque con Windows: Win+R → `shell:startup` → pon ahí un acceso directo a `iniciar-auxiliar.bat`.
-- Luego abre My Xpedal (el archivo `my-xpedal.html` o la página publicada). Chrome puede preguntar la primera vez si permite acceder a dispositivos de la red local: elige **Permitir**.
-- Opciones: `--carpeta RUTA`, `--patron "POD X3-*.x3m"`, `--puerto 47321`, `--filtro TEXTO` (para distinguir otro aparato Line 6), `--simular` (pruebas).
+- Windows: doble clic en `iniciar-auxiliar.bat`. Queda una ventana minimizada: no la cierres mientras uses My Xpedal. Si no encuentra Python te lo dice (instálalo marcando «Add Python to PATH»). Si ya estaba corriendo, el segundo intento solo avisa.
+- Para que arranque solo con Windows: doble clic en `instalar-inicio-automatico.bat` (crea un acceso directo en la carpeta de inicio). Para quitarlo: `quitar-inicio-automatico.bat`.
+- Luego abre My Xpedal (`my-xpedal.html` o la página publicada). Si Chrome pregunta si permite acceder a dispositivos de la red local, elige **Permitir**.
+- Opciones (línea de comandos): `--carpeta RUTA`, `--patron "POD X3-*.x3m"`, `--puerto 47321`, `--filtro TEXTO` (para distinguir otro aparato Line 6), `--simular` (pruebas).
 
 ## Seguridad
 - Escucha **solo en 127.0.0.1**; no se ve desde la red ni desde internet.
 - Solo responde a My Xpedal (la página publicada, el archivo abierto con doble clic y `localhost`) y rechaza otros sitios y otros nombres de host.
 - Es de solo lectura: entrega `/status` y el último `.x3m`; no escribe archivos ni manda nada a la pedalera.
 - Si tienes otro aparato Line 6 conectado, también contará como «en línea»; usa `--filtro` para afinarlo.
-- No pude probar la detección con el USB real (se probó con salidas de ejemplo de Windows/Mac/Linux y con `--simular`). Si no detecta tu pedalera, mira el nombre del dispositivo y avísame.
+- Probado con la X3 Live real en Windows (aparece como «Line 6 POD X3 Live», VID_0E41 PID_414B). En Mac y Linux solo se probó con salidas de ejemplo.
