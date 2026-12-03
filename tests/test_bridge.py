@@ -98,6 +98,49 @@ ok(get("/live?desde=0", "https://malo.example")[0] == 403, "/live rechaza origen
 sim = B.Vivo(); threading.Thread(target=sim.simular, daemon=True).start(); time.sleep(0.5); sim.parar.set()
 ok(sim.conectado and 37 in sim.params and len(sim.perillas) == 7 and sim.tones[-1] == "Tone simulado", "--simular genera 7 perillas, Vol Trim y tone")
 
+# ---- escritura (v1.5): perilla, byte a byte igual a la que manda GearBox ----
+REF = bytes.fromhex("1c 00 01 00 06 00 0a 40 01 03 00 15 00 00 00 00 00 00 03 00 01 00 00 00 03 00 10 3f 9d 72 4a 3f")   # tweak3.pcapng
+vref = struct.unpack("<f", REF[-4:])[0]
+ok(B.armar_perilla(0, 3, 0x3F100003, vref) == REF, "la trama de perilla es idéntica a la capturada de GearBox")
+def post(path, cuerpo, origin="null", cabecera=True, host=None):
+    c = http.client.HTTPConnection("127.0.0.1", puerto, timeout=5)
+    h = {"Host": host or f"127.0.0.1:{puerto}", "Content-Type": "application/json"}
+    if origin is not None: h["Origin"] = origin
+    if cabecera: h["X-Xpedal"] = "1"
+    c.request("POST", path, body=json.dumps(cuerpo) if not isinstance(cuerpo, bytes) else cuerpo, headers=h)
+    r = c.getresponse(); cuerpo_r = r.read()
+    try: return r.status, json.loads(cuerpo_r or b"{}")
+    except ValueError: return r.status, {"texto": cuerpo_r.decode("utf-8", "replace")}
+K = {"bloque": 0, "grupo": 3, "tag": 0x3F100003, "valor": 0.5}
+est.vivo.falso = True; est.vivo.escritura = False; est.vivo.simulados.clear(); est.vivo.t_envio = 0.0
+ok(post("/knob", K)[0] == 409 and not est.vivo.simulados, "con la escritura apagada no se envía nada")
+ok(post("/escritura", {"on": True}, cabecera=False)[0] == 403, "sin cabecera X-Xpedal: rechazado")
+ok(post("/escritura", {"on": True}, origin="https://malo.example")[0] == 403, "POST desde un origen ajeno: rechazado")
+ok(post("/escritura", {"on": True}, host="evil.example:47399")[0] == 403, "POST con Host ajeno: rechazado")
+s, j = post("/escritura", {"on": True}); ok(s == 200 and j["write"]["activada"], "se activa la escritura")
+s, j = post("/knob", K); ok(s == 200 and j["ok"] and est.vivo.simulados[-1] == B.armar_perilla(0, 3, 0x3F100003, 0.5), "envía la perilla Drive (trama exacta)")
+time.sleep(0.01)
+ok(post("/knob", dict(K, tag=0x3F100000))[0] == 409, "una perilla fuera de la lista blanca no se envía")
+time.sleep(0.01)
+ok(post("/knob", dict(K, valor=1.5))[0] == 409 and post("/knob", dict(K, valor=-0.1))[0] == 409 and post("/knob", dict(K, valor="x"))[0] == 409, "valores fuera de 0..1 o no numéricos: rechazados")
+time.sleep(0.01)
+ok(post("/knob", dict(K, valor=float("nan")))[0] in (400, 409), "NaN rechazado")
+ok(post("/knob", b"no es json")[0] == 400 and post("/knob", {"bloque": 0})[0] == 409, "JSON malo / datos incompletos")
+ok(len(est.vivo.simulados) == 1, "solo se envió 1 trama en total")
+s, j = post("/escritura", {"on": False}); ok(s == 200 and not j["write"]["activada"], "se apaga la escritura")
+ok(post("/knob", K)[0] == 409, "apagada otra vez: no envía")
+ok(json.loads(get("/status", "null")[2])["write"]["permitidas"] == [{"bloque": 0, "grupo": 3, "tag": 0x3F100003}], "/status informa las perillas permitidas")
+v2 = B.Vivo(); ok(v2.activar_escritura(True)[0] is False, "sin pedalera no se puede activar la escritura")
+v2.conectado = True; v2.escritura = True; v2.dev = None
+ok(v2.enviar_perilla(0, 3, 0x3F100003, 0.5)[0] is False and v2.escritura is False, "si se pierde el dispositivo, la escritura se apaga sola")
+class DevFalso:
+    def __init__(self): self.sal = []; self.ctrl = []
+    def write(self, ep, d, timeout=0): self.sal.append((ep, bytes(d)))
+    def ctrl_transfer(self, *a, **k): self.ctrl.append(a); return 3
+v3 = B.Vivo(); df = DevFalso(); v3.dev, v3.conectado = df, True; v3.activar_escritura(True)
+ok(v3.enviar_perilla(0, 3, 0x3F100003, vref)[0] and df.sal == [(0x01, REF)] and len(df.ctrl) == 2, "USB real (falso): saludo una vez y trama al EP 0x01")
+time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2 and len(df.sal) == 2, "el saludo no se repite")
+
 # ---- un solo programa: sirve la interfaz y se cierra solo ----
 s, h, b = get("/", None)
 ok(s == 200 and h.get("Content-Type", "").startswith("text/html") and b"My Xpedal" in b and b"pollVivo" in b, "GET / entrega la interfaz con la franja EN VIVO")

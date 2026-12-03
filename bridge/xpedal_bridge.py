@@ -15,11 +15,26 @@ import argparse, collections, glob, json, os, platform, re, shutil, struct, subp
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.4"
+VERSION = "1.5"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
 EP_CTRL_IN = 0x81      # interfaz 1, bulk de control (la 0 es audio isócrono)
+EP_CTRL_OUT = 0x01     # v1.5: el mismo canal, sentido PC -> pedalera (ESCRITURA, apagada hasta que el usuario la active)
+
+# ---- Escritura (v1.5) ---------------------------------------------------------------------------
+# Formato copiado byte a byte de las capturas de GearBox (tweak3.pcapng). Perilla de efecto, clase 0x15, 32 bytes:
+#   1c 00 01 00 | 06 00 0a 40 | 01 03 00 15 | target u32 (0) | bloque u16, grupo u16 | flag u32 (1 = float) | tag u32 | valor float32
+# "bloque, grupo" = slot y grupo del bloque en el tone (los mismos números del .x3m: amp = 0,3; reverb después del amp = 5,5).
+# Solo cambia el tone EN EDICIÓN de la pedalera (no hace STORE): recargar el tone lo restaura.
+# Lista blanca: solo estas perillas se pueden mover desde My Xpedal. Se amplía a medida que se prueba cada una con la pedalera real.
+PERILLAS_ESCRIBIBLES = {(0, 3, 0x3F100003)}          # Drive del amp (paso 1)
+MIN_INTERVALO_ENVIO = 0.004                           # s; la interfaz manda ~30/s, esto frena cualquier ráfaga absurda
+
+
+def armar_perilla(bloque, grupo, tag, valor):
+    return (b"\x1c\x00\x01\x00" + b"\x06\x00\x0a\x40" + b"\x01\x03\x00\x15" + struct.pack("<I", 0)
+            + struct.pack("<HH", bloque, grupo) + struct.pack("<I", 1) + struct.pack("<I", tag) + struct.pack("<f", valor))
 X3M_SIZE = 16 + 256 * 2048
 ORIGENES = {"null",                                         # página abierta con doble clic (file://)
             "https://x3live-pedal.nerymatiasbarillascruz.workers.dev"}
@@ -159,6 +174,65 @@ class Vivo:
         self.disponible = False
         self.error = ""
         self.parar = threading.Event()
+        self.dev = None                                       # v1.5: dispositivo abierto (lo usa también la escritura)
+        self.escritura = False                                # v1.5: el usuario debe activarla; se apaga sola si se pierde la conexión
+        self.wlock = threading.Lock()
+        self.saludado = False
+        self.enviados = 0
+        self.t_envio = 0.0
+        self.ultimo_envio = None                              # (bloque, grupo, tag, valor) del último mensaje enviado
+        self.simulados = collections.deque(maxlen=200)        # con --simular: lo que se habría enviado (para pruebas)
+        self.falso = False
+        self.err_escritura = ""
+
+    def activar_escritura(self, on):
+        if on and not (self.conectado or self.falso):
+            return False, "no hay pedalera conectada"
+        self.escritura = bool(on)
+        self.err_escritura = ""
+        return True, ""
+
+    def enviar_perilla(self, bloque, grupo, tag, valor):
+        """Envía UNA perilla a la pedalera. Devuelve (ok, mensaje). Solo si la escritura está activada y la perilla está en la lista blanca."""
+        if not self.escritura:
+            return False, "la escritura está apagada"
+        if (bloque, grupo, tag) not in PERILLAS_ESCRIBIBLES:
+            return False, "esa perilla todavía no está habilitada para escribir"
+        if not isinstance(valor, (int, float)) or isinstance(valor, bool) or valor != valor or not (0.0 <= valor <= 1.0):
+            return False, "valor fuera de 0..1"
+        trama = armar_perilla(bloque, grupo, tag, float(valor))
+        with self.wlock:
+            ahora = time.time()
+            if ahora - self.t_envio < MIN_INTERVALO_ENVIO:
+                return False, "demasiado rápido"
+            self.t_envio = ahora
+            if self.falso:
+                self.simulados.append(trama)
+            else:
+                dev = self.dev
+                if dev is None or not self.conectado:
+                    self.escritura = False
+                    return False, "sin conexión con la pedalera"
+                try:
+                    if not self.saludado:                     # saludo de arranque del driver oficial (podhd.c), una vez
+                        try:
+                            dev.ctrl_transfer(0x40, 0x67, 0x11, 0, None, timeout=2000)
+                            dev.ctrl_transfer(0xC0, 0x67, 0x11, 0, 3, timeout=2000)
+                        except Exception:
+                            pass
+                        self.saludado = True
+                    dev.write(EP_CTRL_OUT, trama, timeout=500)
+                except Exception as e:
+                    self.escritura = False
+                    self.err_escritura = "USB: %s" % e
+                    return False, self.err_escritura
+            self.enviados += 1
+            self.ultimo_envio = (bloque, grupo, tag, float(valor))
+        return True, ""
+
+    def estado_escritura(self):
+        return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
+                "permitidas": [{"bloque": b, "grupo": g, "tag": t} for (b, g, t) in sorted(PERILLAS_ESCRIBIBLES)]}
 
     def _registrar(self, ev):
         with self.lock:
@@ -201,6 +275,7 @@ class Vivo:
                     self.parar.wait(2.0)
                     continue
                 usb.util.claim_interface(dev, 1)
+                self.dev, self.saludado, self.escritura = dev, False, False        # cada conexión nueva empieza con la escritura apagada
                 self.conectado, self.error = True, ""
                 ens = Ensamblador()
                 while not self.parar.is_set():
@@ -214,9 +289,10 @@ class Vivo:
                     for m in ens.vaciar():
                         self._registrar(decodificar(m))
             except Exception as e:
-                self.conectado, self.error = False, "USB: %s" % e
+                self.conectado, self.error, self.escritura = False, "USB: %s" % e, False
                 self.parar.wait(2.0)
             finally:
+                self.dev = None
                 if dev is not None:
                     try:
                         usb.util.dispose_resources(dev)
@@ -227,7 +303,7 @@ class Vivo:
     def simular(self):
         """Con --simular: genera perillas, un tone y un Vol Trim falsos para probar My Xpedal sin la pedalera."""
         import math
-        self.disponible = self.conectado = True
+        self.disponible = self.conectado = self.falso = True
         self._registrar({"k": "tone", "nombre": "Tone simulado", "bytes": 540})
         t0 = time.time()
         while not self.parar.is_set():
@@ -331,6 +407,7 @@ class Estado:
         self.devs, self.lock = [], threading.Lock()
         self.parar = threading.Event()
         self.vivo = Vivo()
+        self.vivo.falso = falso
         self.inicio, self.ultimo, self.visto = time.time(), 0.0, False     # para cerrarse solo al cerrar la ventana
 
     def tocar(self):
@@ -363,7 +440,8 @@ class Estado:
             b = {"name": os.path.basename(p), "mtime": int(st.st_mtime), "size": st.st_size}
         return {"app": "xpedal-bridge", "version": VERSION, "online": bool(devs), "devices": devs,
                 "bundle": b, "folder": self.carpeta,
-                "live": {"available": self.vivo.disponible, "connected": self.vivo.conectado, "error": self.vivo.error}}
+                "live": {"available": self.vivo.disponible, "connected": self.vivo.conectado, "error": self.vivo.error},
+                "write": self.vivo.estado_escritura()}
 
 
 def crear_servidor(estado, puerto, origenes_extra=()):
@@ -408,9 +486,39 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                 return self._fin(403, "text/plain", b"origen no permitido")
             self.send_response(204)
             self._cabeceras_cors(o) if o else None
-            self.send_header("Access-Control-Allow-Methods", "GET")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Xpedal")
             self.send_header("Content-Length", "0")
             self.end_headers()
+
+        def do_POST(self):
+            """v1.5: escritura. Exige origen local permitido + Host local + cabecera propia X-Xpedal (obliga al navegador a pedir permiso
+            previo, así otra página web no puede mandar órdenes) + JSON pequeño. Todo lo que envía pasa por la lista blanca de Vivo."""
+            o, ok = self._origen()
+            if not (self._host_ok() and ok) or self.headers.get("X-Xpedal") != "1":
+                return self._fin(403, "text/plain", b"origen no permitido")
+            estado.tocar()
+            ruta = self.path.split("?")[0]
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 2048:
+                    raise ValueError
+                j = json.loads(self.rfile.read(n).decode("utf-8"))
+                if not isinstance(j, dict):
+                    raise ValueError
+            except Exception:
+                return self._fin(400, "application/json", b'{"ok":false,"msg":"JSON no valido"}', o)
+            if ruta == "/escritura":
+                good, msg = estado.vivo.activar_escritura(j.get("on") is True)
+            elif ruta == "/knob":
+                try:
+                    good, msg = estado.vivo.enviar_perilla(int(j["bloque"]), int(j["grupo"]), int(j["tag"]), j["valor"])
+                except (KeyError, TypeError, ValueError):
+                    good, msg = False, "datos incompletos"
+            else:
+                return self._fin(404, "text/plain", b"no existe", o)
+            cuerpo = json.dumps({"ok": good, "msg": msg, "write": estado.vivo.estado_escritura()}).encode()
+            return self._fin(200 if good else 409, "application/json", cuerpo, o)
 
         def do_GET(self):
             o, ok = self._origen()

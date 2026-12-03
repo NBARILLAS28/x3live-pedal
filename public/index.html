@@ -150,6 +150,14 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
 #toast.on{display:block}
 .tw.exp .tile{border-style:dashed;border-color:#ff7a1a}
 .tw.dl{box-shadow:-4px 0 0 0 #ff7a1a}.tw.dr{box-shadow:4px 0 0 0 #ff7a1a}
+
+#live .lv-wr{display:flex;flex-direction:column;gap:4px;align-items:flex-start;max-width:230px}
+#live .lv-wr button{font:inherit;font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3a4150;background:#1b2028;color:var(--tx);cursor:pointer}
+#live .lv-wr button.on{border-color:#f0883e;background:#f0883e22;color:#ffb27a}
+#live .lv-wr small{font-size:10px;color:var(--mut);line-height:1.25}#live .lv-wr small.bad{color:#ff7b72}
+#live .lv-tag.wr{color:#ffb27a;border-color:#f0883e66;background:#f0883e18}#live .lv-tag.wr i{background:#f0883e}
+#live .lk.wr{cursor:ns-resize;outline:1px dashed #f0883e88;outline-offset:2px;border-radius:8px;touch-action:none}
+#live .lk.wr.drag .va{stroke:#f0883e}
 </style>
 </head>
 <body>
@@ -987,8 +995,9 @@ function cargarRespaldo(auto) {
 function pollPedal() {
   if (typeof fetch !== "function") return;
   if (document.hidden) return setTimeout(pollPedal, 4000);
+  const t0 = Date.now();
   fetch(BR.url + "/status", { cache: "no-store" }).then((r) => r.json()).then((j) => {
-    const antes = BR.state; BR.info = j; BR.state = j.online ? "on" : "off"; pedalChip();
+    const antes = BR.state; BR.info = j; BR.infoT = t0; BR.state = j.online ? "on" : "off"; pedalChip();
     if (BR.state === "on" && antes !== "on" && j.bundle) {
       // Al conectarse: carga sola el respaldo si no hay nada abierto ni cambios sin guardar; si no, solo resalta el botón.
       if (!S.bundle || (!S.dirty.size && !S.undo.length)) cargarRespaldo(true); else $("b-ped").classList.add("pulse");
@@ -1006,7 +1015,7 @@ pedalChip(); pollPedal();
 // Con la pedalera en WinUSB, el auxiliar entrega por /live lo que ella manda al mover perillas, cambiar de tone o el Vol Trim.
 // Esta franja solo MUESTRA: no cambia el tone abierto en el editor ni manda nada a la pedalera.
 var LVHOOK;   // (var: existe antes de que renderEdit() corra por primera vez)
-const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {} };
+const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {}, wr: false, pe: {}, mine: {}, orig: null, sendT: 0, sendPend: null, sendTimer: 0, drag: null };
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
   ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
@@ -1020,14 +1029,67 @@ function lvArc(r, a0, a1) {
 }
 function lvBuild() {
   const el = $("live"); if (LV.built) return; LV.built = true;
-  el.innerHTML = '<span class="lv-tag"><i></i>EN VIVO · SOLO LECTURA</span>'
+  el.innerHTML = '<span class="lv-tag" id="lv-tag"><i></i>EN VIVO · SOLO LECTURA</span>'
     + '<div class="lv-tone"><small>TONE</small><span id="lv-tone">—</span></div><div class="lv-knobs">'
     + LV_KNOBS.map(([n], i) => `<div class="lk na" id="lk${i}" title="${n === "Tone Vol" ? "Probablemente la perilla Tone Volume (por confirmar)" : n}">`
       + `<svg viewBox="0 0 40 40"><path class="tr" d="${lvArc(16, -135, 135)}" fill="none" stroke-width="4" stroke-linecap="round"/>`
       + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
       + `${n}<b>—</b></div>`).join("") + '</div>'
     + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
+    + '<div class="lv-wr"><button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
+    + '<button id="lv-rs" hidden title="Devuelve Drive al valor que tenía al activar el envío">Restaurar</button><small id="lv-wmsg"></small></div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
+  $("lv-wr").onclick = () => lvEscritura(!LV.wr);
+  $("lv-rs").onclick = lvRestaurar;
+  const dr = $("lk0"); dr.addEventListener("pointerdown", lvDown);
+  window.addEventListener("pointermove", lvMove); window.addEventListener("pointerup", lvUp); window.addEventListener("pointercancel", lvUp);
+}
+// ---- Escritura (paso 1): solo la perilla Drive, solo el sonido temporal de la pedalera (no guarda; al recargar el tone vuelve al original) ----
+const LV_DRIVE = 0;   // índice en LV_KNOBS
+function lvPost(ruta, cuerpo) {
+  return fetch(BR.url + ruta, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Xpedal": "1" }, body: JSON.stringify(cuerpo) })
+    .then((r) => r.json().catch(() => ({ ok: false, msg: "HTTP " + r.status })));
+}
+function lvMsg(t, mal) { const m = $("lv-wmsg"); if (!m) return; m.textContent = t || ""; m.classList.toggle("bad", !!mal); }
+function lvKey(i) { const [, b, g, t] = LV_KNOBS[i]; return b + "/" + g + "/" + t; }
+function lvModo(on) {
+  LV.wr = !!on; LV.wrT = Date.now(); const tg = $("lv-tag"), b = $("lv-wr");
+  if (tg) tg.innerHTML = '<i></i>EN VIVO · ' + (on ? "ENVIANDO A LA PEDALERA" : "SOLO LECTURA"); if (tg) tg.classList.toggle("wr", !!on);
+  if (b) { b.textContent = on ? "Dejar de enviar" : "Enviar a la pedalera"; b.classList.toggle("on", !!on); }
+  if ($("lv-rs")) $("lv-rs").hidden = !on; const dr = $("lk0"); if (dr) dr.classList.toggle("wr", !!on);
+  if (!on) { LV.mine = {}; clearTimeout(LV.sendTimer); LV.sendPend = null; }
+}
+function lvEscritura(on) {
+  if (on) { const v = LV.vals[lvKey(LV_DRIVE)]; LV.orig = v === undefined ? null : v; }
+  return lvPost("/escritura", { on }).then((j) => {
+    lvModo(j.write ? !!j.write.activada : false);
+    if (on) lvMsg(j.ok ? (LV.orig == null ? "Listo. Arrastra Drive. (Aún no leo su valor original: para restaurar, cambia de banco)" : "Listo. Arrastra la perilla Drive hacia arriba o abajo.") : (j.msg || "No se pudo activar"), !j.ok);
+    else lvMsg("");
+  }).catch(() => { lvModo(false); lvMsg("No hay conexión con el auxiliar", true); });
+}
+function lvEnviar(v) {          // máx. ~30 por segundo; siempre se manda el último valor
+  v = Math.max(0, Math.min(1, v)); LV.mine[lvKey(LV_DRIVE)] = v; LV.vals[lvKey(LV_DRIVE)] = v; lvDial(LV_DRIVE, v);
+  LV.sendPend = v; const ahora = Date.now(), espera = 33 - (ahora - LV.sendT);
+  const manda = () => {
+    LV.sendTimer = 0; const x = LV.sendPend; if (x == null) return; LV.sendPend = null; LV.sendT = Date.now();
+    const [, b, g, t] = LV_KNOBS[LV_DRIVE];
+    lvPost("/knob", { bloque: b, grupo: g, tag: t, valor: x }).then((j) => {
+      if (j.write && !j.write.activada && LV.wr) { lvModo(false); lvMsg(j.msg || "Se desactivó el envío", true); }
+      else if (!j.ok) lvMsg(j.msg || "La pedalera no aceptó el valor", true);
+    }).catch(() => { lvModo(false); lvMsg("Se perdió la conexión con el auxiliar", true); });
+  };
+  if (espera <= 0) manda(); else if (!LV.sendTimer) LV.sendTimer = setTimeout(manda, espera);
+}
+function lvDown(e) {
+  if (!LV.wr) return; e.preventDefault();
+  const v = LV.vals[lvKey(LV_DRIVE)]; LV.drag = { y: e.clientY, v: v === undefined ? 0.5 : v };
+  $("lk0").classList.add("drag");
+}
+function lvMove(e) { if (LV.drag) lvEnviar(LV.drag.v + (LV.drag.y - e.clientY) / 150); }
+function lvUp() { if (LV.drag) { LV.drag = null; $("lk0").classList.remove("drag"); } }
+function lvRestaurar() {
+  if (LV.orig == null) { lvMsg("No conozco el valor original de Drive: cambia de banco/tone en la pedalera y se restaura solo.", true); return; }
+  lvEnviar(LV.orig); lvMsg("Drive devuelto a " + Math.round(LV.orig * 100) + "%");
 }
 function lvDial(i, v) {
   const el = $("lk" + i); if (!el) return;
@@ -1061,7 +1123,8 @@ function liveApply(j) {
   lvBuild();
   const pe = {}; for (const p of j.perillas || []) pe[p.bloque + "/" + p.grupo + "/" + p.tag] = p.valor;
   LV_KNOBS.forEach(([, b, g, t], i) => {
-    const k = b + "/" + g + "/" + t, v = pe[k];
+    const k = b + "/" + g + "/" + t, v = pe[k], previo = LV.pe[k]; LV.pe[k] = v;
+    if (LV.mine[k] !== undefined) { if (v === previo) return; delete LV.mine[k]; }   // lo que mandé yo manda en pantalla, hasta que la perilla física se mueva
     if (v !== LV.vals[k]) {
       if (LV.vals[k] !== undefined && v !== undefined) {
         const el = $("lk" + i); el.classList.add("hot"); clearTimeout(LV.hot[k]); LV.hot[k] = setTimeout(() => el.classList.remove("hot"), 600);
@@ -1084,7 +1147,8 @@ function liveApply(j) {
 function pollVivo() {
   if (typeof fetch !== "function") return;
   const ok = BR.state === "on" && BR.info && BR.info.live && BR.info.live.connected;
-  if (!ok) { liveShow(false); LV.seq = -1; return setTimeout(pollVivo, 1000); }
+  if (!ok) { if (LV.wr) lvModo(false); liveShow(false); LV.seq = -1; return setTimeout(pollVivo, 1000); }
+  if (LV.built && BR.info.write && (BR.infoT || 0) > (LV.wrT || 0) && LV.wr !== !!BR.info.write.activada && !LV.sendPend) { lvModo(!!BR.info.write.activada); if (!LV.wr) lvMsg("El envío se desactivó", true); }
   if (document.hidden) return setTimeout(pollVivo, 2000);
   fetch(BR.url + "/live?desde=" + (LV.seq >= 0 ? LV.seq : 99999999), { cache: "no-store" }).then((r) => r.json()).then((j) => {
     LV.seq = j.seq; liveShow(true); liveApply(j); setTimeout(pollVivo, 120);
