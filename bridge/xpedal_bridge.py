@@ -11,11 +11,11 @@ El .x3m sigue siendo una COPIA guardada; lo en vivo son los cambios que ocurren 
 Requiere Python 3.8+; la lectura en vivo necesita además:  python -m pip install --user pyusb libusb-package
 Uso:  python xpedal_bridge.py   (Ctrl+C para cerrar)
 """
-import argparse, collections, glob, json, os, platform, re, shutil, struct, subprocess, sys, threading, time, webbrowser
+import argparse, base64, collections, glob, json, os, platform, re, shutil, struct, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.7"
+VERSION = "1.8"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -51,6 +51,56 @@ def armar_bloque(slot, grupo, valor, target=0):
 def armar_ajuste(target, ident, valor):
     return (b"\x18\x00\x01\x00" + b"\x05\x00\x0a\x40" + b"\x01\x03\x00\x16" + struct.pack("<I", target)
             + struct.pack("<I", 0) + struct.pack("<I", ident) + struct.pack("<I", valor))
+
+
+# ---- v1.8: orden de la cadena, lectura de la escena y carga de un tone (formatos medidos en chain1.pcapng, GearBox 2026-12-03) ----------
+#   0x12  mover un bloque entre ANTES/DESPUÉS del amp: 14 00 01 00 | 04 00 0a 40 | 01 03 00 12 | target u32 | slot_de u16, grupo_de u16 | slot_a u16, grupo_a u16
+#         la pedalera contesta IN 0x13 (target 0 | slot_nuevo, grupo_nuevo | encendido): sirve de confirmación.
+#   0x00  leer: 0c 00 01 00 | 02 00 0a 40 | 01 03 00 00 | idx u32  (0xFFFFFFFF = el tone en EDICIÓN; 0..127 = ese canal). Contesta IN 0x01 de 4104 bytes:
+#         8 de cabecera + registro del Tone 1 (2048) + registro del Tone 2 (2048), el mismo formato de los registros del .x3m.
+#   0x21  consulta (solo lectura): arg 3 -> IN 0x22 [0 | 3 | tone seleccionado 0/1].
+#   0x04  cargar un tone completo en edición (cambio de modelo): 02 02 0a 40 | 01 03 00 04 | n u32 (0 = Tone 1, 1 = Tone 2) + registro de 2048 bytes,
+#         partido en fragmentos de 252 bytes (el primero tipo 1, los demás tipo 4). Contesta IN 0x03 con estado 0.
+FRAG = 252
+ESCENA_BYTES = 8 + 2 * 2048                           # respuesta a una lectura: cabecera + registro Tone 1 + registro Tone 2
+LEER_EDICION = 0xFFFFFFFF
+# pares (slot, grupo) de la cadena de fábrica: bloque -> (antes del amp, después del amp). Mod y Delay están CONFIRMADOS con GearBox; el resto es la misma
+# tabla del editor (POS de core.js) y la confirmación la da la propia pedalera (su respuesta 0x13 con la posición nueva).
+MOVER_PARES = {"mod": ((4, 2), (3, 5)), "delay": ((5, 2), (4, 5)), "reverb": ((6, 2), (5, 5)), "vol": ((1, 2), (2, 5)), "fxloop": ((12, 2), (9, 5))}
+MOVER_CONFIRMADOS = {"mod", "delay"}
+MOVER_VALIDOS = {}
+for _nm, (_pre, _post) in MOVER_PARES.items():
+    MOVER_VALIDOS[(_pre, _post)] = _nm
+    MOVER_VALIDOS[(_post, _pre)] = _nm
+
+
+def armar_mover(target, de, a):
+    """de, a = (slot, grupo)."""
+    return (b"\x14\x00\x01\x00" + b"\x04\x00\x0a\x40" + b"\x01\x03\x00\x12" + struct.pack("<I", target)
+            + struct.pack("<HH", de[0], de[1]) + struct.pack("<HH", a[0], a[1]))
+
+
+def armar_leer(idx):
+    return b"\x0c\x00\x01\x00" + b"\x02\x00\x0a\x40" + b"\x01\x03\x00\x00" + struct.pack("<I", idx)
+
+
+def armar_consulta(arg):
+    return b"\x0c\x00\x01\x00" + b"\x02\x00\x0a\x40" + b"\x01\x03\x00\x21" + struct.pack("<I", arg)
+
+
+def fragmentar(cuerpo):
+    """Cuerpo de un mensaje -> lista de tramas [largo][0][tipo][0] + datos (tipo 1 = primera, 4 = continuación), de a 252 bytes."""
+    out = []
+    for i in range(0, max(len(cuerpo), 1), FRAG):
+        fr = cuerpo[i:i + FRAG]
+        out.append(bytes([len(fr), 0, 1 if i == 0 else 4, 0]) + fr)
+    return out
+
+
+def armar_tone(n, registro):
+    """Lista de tramas que cargan `registro` (2048 bytes) como Tone n+1 en edición."""
+    cuerpo = b"\x02\x02\x0a\x40" + b"\x01\x03\x00\x04" + struct.pack("<I", n) + bytes(registro)
+    return fragmentar(cuerpo)
 
 
 def _entero(x, lo, hi):
@@ -186,6 +236,13 @@ def decodificar(m):
         else:
             val = struct.unpack_from("<I", m, 20)[0]
         return {"k": "param", "objetivo": objetivo, "id": pid, "valor": val, "flotante": flag == 1}
+    if clase == 0x01 and len(m) == ESCENA_BYTES:             # v1.8: respuesta a una lectura (0x00): Tone 1 + Tone 2 completos
+        return {"k": "escena", "bytes": len(m)}
+    if clase == 0x22 and len(m) >= 20:                       # v1.8: respuesta a una consulta (0x21): [estado | argumento | valor]
+        _, arg, val = struct.unpack_from("<III", m, 8)
+        return {"k": "consulta", "arg": arg, "valor": val}
+    if clase == 0x03 and len(m) >= 12:                       # v1.8: acuse de un tone cargado (0x04): estado 0 = bien
+        return {"k": "ack", "estado": struct.unpack_from("<I", m, 8)[0]}
     if clase == 0x01 and len(m) >= 32:                       # ficha de tone (nombre ASCII de 24 bytes)
         nombre = m[8:32].split(b"\0")[0].decode("ascii", "replace").rstrip()
         return {"k": "tone", "nombre": nombre, "bytes": len(m)}
@@ -224,6 +281,11 @@ class Vivo:
         self.falso = False
         self.err_escritura = ""
         self.bitacora = collections.deque(maxlen=600)         # v1.7: cada intento de escritura (para el diagnóstico)
+        self.escena = None                                    # v1.8: última lectura completa {"seq", "t", "t1", "t2"} (registros de 2048 bytes)
+        self.escena_seq = 0
+        self.tone_sel = None                                  # v1.8: tone seleccionado en la pedalera (0 = Tone 1, 1 = Tone 2), si lo ha dicho
+        self.rlock = threading.Lock()                         # una lectura/consulta a la vez
+        self.lecturas = 0
 
     def activar_escritura(self, on):
         if on and not (self.conectado or self.falso):
@@ -232,21 +294,24 @@ class Vivo:
         self.err_escritura = ""
         return True, ""
 
-    def _enviar(self, trama, resumen):
-        """Manda UNA trama ya validada. Devuelve (ok, mensaje). Solo si la escritura está activada."""
-        if not self.escritura:
+    def _enviar(self, trama, resumen, lectura=False):
+        """Manda UNA trama (o una lista de tramas de un mismo mensaje) ya validada. Devuelve (ok, mensaje).
+        Las escrituras exigen la escritura activada; las LECTURAS (clases 0x00 y 0x21, que no cambian nada en la pedalera) no."""
+        if not lectura and not self.escritura:
             return False, "la escritura está apagada"
+        tramas = list(trama) if isinstance(trama, (list, tuple)) else [trama]
         with self.wlock:
             falta = MIN_INTERVALO_ENVIO - (time.time() - self.t_envio)
             if falta > 0:
                 time.sleep(falta)
             self.t_envio = time.time()
             if self.falso:
-                self.simulados.append(trama)
+                self.simulados.append(b"".join(tramas))
             else:
                 dev = self.dev
                 if dev is None or not self.conectado:
-                    self.escritura = False
+                    if not lectura:
+                        self.escritura = False
                     return False, "sin conexión con la pedalera"
                 try:
                     if not self.saludado:                     # saludo de arranque del driver oficial (podhd.c), una vez
@@ -256,14 +321,118 @@ class Vivo:
                         except Exception:
                             pass
                         self.saludado = True
-                    dev.write(EP_CTRL_OUT, trama, timeout=500)
+                    for t in tramas:                          # cada fragmento es una transferencia aparte (como GearBox)
+                        dev.write(EP_CTRL_OUT, t, timeout=500)
                 except Exception as e:
-                    self.escritura = False
+                    if not lectura:
+                        self.escritura = False
                     self.err_escritura = "USB: %s" % e
                     return False, self.err_escritura
-            self.enviados += 1
-            self.ultimo_envio = resumen
+            if lectura:
+                self.lecturas += 1
+            else:
+                self.enviados += 1
+                self.ultimo_envio = resumen
         return True, ""
+
+    # ---- v1.8: cadena, lectura de la escena, cambio de modelo ----------------------------------
+    def _espera(self, cond, espera):
+        t_fin = time.time() + espera
+        while time.time() < t_fin:
+            if cond():
+                return True
+            time.sleep(0.01)
+        return cond()
+
+    def _seq_ev(self):
+        with self.lock:
+            return self.seq
+
+    def _evento_desde(self, seq0, pred):
+        with self.lock:
+            return any(e["seq"] > seq0 and pred(e) for e in self.eventos)
+
+    def enviar_mover(self, target, de, a, espera=0.6):
+        """Pasa un bloque de ANTES a DESPUÉS del amp (o al revés). de/a = (slot, grupo). Devuelve (ok, mensaje, confirmado):
+        confirmado = la pedalera contestó con la posición nueva (True), contestó otra cosa (False) o no contestó a tiempo (None)."""
+        if not self.escritura:
+            return False, "la escritura está apagada", None
+        try:
+            de, a = (int(de[0]), int(de[1])), (int(a[0]), int(a[1]))
+            ok_forma = _entero(target, 0, 1) and all(isinstance(x, int) and not isinstance(x, bool) for x in list(de) + list(a))
+        except (TypeError, ValueError, IndexError):
+            ok_forma = False
+        if not ok_forma or (de, a) not in MOVER_VALIDOS:
+            self._anota("mover", target, de if ok_forma else None, a if ok_forma else None, None, None, False, "ese movimiento no es uno de los conocidos")
+            return False, "ese movimiento no es uno de los conocidos", None
+        seq0 = self._seq_ev()
+        ok, msg = self._enviar(armar_mover(target, de, a), ("mover", target, de, a))
+        self._anota("mover", target, de, a, None, 1, ok, msg)
+        if not ok:
+            return False, msg, None
+        if self.falso:
+            return True, "", None
+        vio = self._espera(lambda: self._evento_desde(seq0, lambda e: e["k"] == "switch" and e["clase"] == 0x13 and (e["bloque"], e["grupo"]) == a), espera)
+        if vio:
+            with self.lock:
+                self.switches.pop((0x13, de[0], de[1]), None)         # ya no está ahí
+        return True, "", bool(vio) if vio else None
+
+    def enviar_tone(self, n, registro, espera=1.0):
+        """Carga un tone completo (registro de 2048 bytes del .x3m) como Tone n+1 en edición. Es lo que GearBox hace al cambiar de modelo."""
+        if not self.escritura:
+            return False, "la escritura está apagada", None
+        if not (_entero(n, 0, 1) and isinstance(registro, (bytes, bytearray)) and len(registro) == 2048):
+            return False, "tone no válido", None
+        nombre = bytes(registro[:24])
+        if not any(registro) or not all(c == 0 or 32 <= c < 127 for c in nombre) or not nombre.split(b"\0")[0].strip():
+            self._anota("tone", n, None, None, None, None, False, "el registro no parece un tone")
+            return False, "el registro no parece un tone", None
+        seq0 = self._seq_ev()
+        ok, msg = self._enviar(armar_tone(n, bytes(registro)), ("tone", n))
+        self._anota("tone", n, None, None, None, None, ok, msg)
+        if not ok:
+            return False, msg, None
+        if self.falso:
+            return True, "", None
+        vio = self._espera(lambda: self._evento_desde(seq0, lambda e: e["k"] == "ack"), espera)
+        if not vio:
+            return True, "", None
+        with self.lock:
+            bien = any(e["seq"] > seq0 and e["k"] == "ack" and e["estado"] == 0 for e in self.eventos)
+        return True, "", bien
+
+    def leer(self, idx=LEER_EDICION, espera=2.0):
+        """Lee de la pedalera el tone en edición (idx 0xFFFFFFFF) o el canal idx (0..127). Devuelve (escena, mensaje); escena = dict con t1, t2 (bytes), sel."""
+        if not (idx == LEER_EDICION or _entero(idx, 0, 127)):
+            return None, "canal fuera de rango"
+        if not (self.conectado or self.falso):
+            return None, "no hay pedalera conectada"
+        with self.rlock:
+            seq0 = self.escena_seq
+            ok, msg = self._enviar(armar_leer(idx), ("leer", idx), lectura=True)
+            if not ok:
+                return None, msg
+            if self.falso:
+                if not self.escena:
+                    return None, "sin escena simulada"
+            elif not self._espera(lambda: self.escena_seq > seq0, espera):
+                return None, "la pedalera no contestó a la lectura"
+            esc = dict(self.escena)
+        if idx == LEER_EDICION:
+            esc["sel"] = self.consultar(3)
+        return esc, ""
+
+    def consultar(self, arg, espera=0.8):
+        """Consulta de solo lectura (0x21). Devuelve el valor o None."""
+        if self.falso:
+            return self.tone_sel
+        seq0 = self._seq_ev()
+        ok, _ = self._enviar(armar_consulta(arg), ("consulta", arg), lectura=True)
+        if not ok:
+            return None
+        self._espera(lambda: self._evento_desde(seq0, lambda e: e["k"] == "consulta" and e["arg"] == arg), espera)
+        return self.tone_sel if arg == 3 else None
 
     def enviar_perilla(self, bloque, grupo, tag, valor, target=0):
         if not self.escritura:
@@ -292,6 +461,8 @@ class Vivo:
         return self._enviar(armar_ajuste(1, 36, 1 if on else 0), ("dual", 1 if on else 0))
 
     def _anota(self, tipo, target, bloque, grupo, tag, valor, ok, msg):
+        if isinstance(bloque, tuple):                          # v1.8 "mover": bloque = (slot_de, grupo_de), grupo = (slot_a, grupo_a)
+            bloque, grupo = list(bloque), list(grupo)
         self.bitacora.append({"t": round(time.time(), 3), "tipo": tipo, "target": target, "bloque": bloque, "grupo": grupo,
                               "tag": tag, "valor": valor if isinstance(valor, (int, float)) and valor == valor else None, "ok": ok, "msg": msg})
 
@@ -316,10 +487,15 @@ class Vivo:
 
     def estado_escritura(self):
         return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
-                "formatos": ["perilla", "bloque", "dual"]}
+                "formatos": ["perilla", "bloque", "dual", "mover", "tone"], "lecturas": self.lecturas}
 
-    def _registrar(self, ev):
+    def _registrar(self, ev, crudo=None):
         with self.lock:
+            if ev["k"] == "escena" and crudo is not None:
+                self.escena_seq += 1
+                self.escena = {"seq": self.escena_seq, "t": round(time.time(), 3), "t1": bytes(crudo[8:8 + 2048]), "t2": bytes(crudo[8 + 2048:8 + 4096])}
+            elif ev["k"] == "consulta" and ev["arg"] == 3 and ev["valor"] in (0, 1):
+                self.tone_sel = ev["valor"]
             self.seq += 1
             ev["seq"], ev["t"] = self.seq, round(time.time(), 3)
             self.eventos.append(ev)
@@ -338,7 +514,7 @@ class Vivo:
 
     def alimentar(self, transferencias):
         for m in reensamblar(transferencias):
-            self._registrar(decodificar(m))
+            self._registrar(decodificar(m), m)
 
     def hilo(self):
         try:
@@ -366,12 +542,12 @@ class Vivo:
                     try:
                         d = bytes(dev.read(EP_CTRL_IN, 512, timeout=30))
                         for m in ens.push(d):
-                            self._registrar(decodificar(m))
+                            self._registrar(decodificar(m), m)
                     except Exception as e:
                         if not (getattr(e, "errno", None) in (110, 10060) or "timeout" in str(e).lower()):
                             raise
                     for m in ens.vaciar():
-                        self._registrar(decodificar(m))
+                        self._registrar(decodificar(m), m)
             except Exception as e:
                 self.conectado, self.error, self.escritura = False, "USB: %s" % e, False
                 self.parar.wait(2.0)
@@ -585,7 +761,7 @@ def crear_servidor(estado, puerto, origenes_extra=()):
             ruta = self.path.split("?")[0]
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n <= 2048:
+                if not 0 < n <= (4096 if ruta == "/tone" else 2048):          # /tone lleva un registro de 2048 bytes en base64
                     raise ValueError
                 j = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(j, dict):
@@ -604,6 +780,26 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                         good, msg = estado.vivo.enviar_dual(j["on"] is True)
                 except (KeyError, TypeError, ValueError):
                     good, msg = False, "datos incompletos"
+            elif ruta in ("/mover", "/tone", "/escena"):
+                extra = {}
+                try:
+                    if ruta == "/mover":
+                        good, msg, conf = estado.vivo.enviar_mover(j["target"], j["de"], j["a"])
+                        extra["confirmado"] = conf
+                    elif ruta == "/tone":
+                        good, msg, conf = estado.vivo.enviar_tone(j["n"], base64.b64decode(j["rec"], validate=True))
+                        extra["confirmado"] = conf
+                    else:                                                       # lectura: el tone en edición (por defecto) o un canal 0..127
+                        idx = j.get("idx", LEER_EDICION)
+                        esc, msg = estado.vivo.leer(idx)
+                        good = esc is not None
+                        if good:
+                            extra.update({"t1": base64.b64encode(esc["t1"]).decode(), "t2": base64.b64encode(esc["t2"]).decode(),
+                                          "sel": esc.get("sel"), "idx": idx, "seq": esc["seq"]})
+                except (KeyError, TypeError, ValueError, IndexError):
+                    good, msg = False, "datos incompletos"
+                cuerpo = json.dumps(dict({"ok": good, "msg": msg, "write": estado.vivo.estado_escritura()}, **extra)).encode()
+                return self._fin(200 if good else 409, "application/json", cuerpo, o)
             else:
                 return self._fin(404, "text/plain", b"no existe", o)
             cuerpo = json.dumps({"ok": good, "msg": msg, "write": estado.vivo.estado_escritura()}).encode()

@@ -492,12 +492,13 @@ function lvBuild() {
       + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
       + `${n}<b>—</b></div>`).join("") + '</div>'
     + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
-    + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
+    + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-rd" title="Lee de la pedalera el tone que tiene ahora (perillas, pedales encendidos/apagados, modelos y orden) y lo muestra aquí. No manda nada a la pedalera.">Leer pedalera</button>'
+    + '<button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
     + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button>'
     + '<button id="lv-dg" hidden title="Prueba, bloque por bloque, que cada perilla del tone abierto se envía bien (mueve cada una un poquito y la regresa)">Diagnóstico</button></div>'
     + '<div class="lv-wrb" id="lv-dualb" hidden><button id="lv-d1" title="Activa Dual Tone en la pedalera (mensaje que manda GearBox; por confirmar)">Dual Tone ON</button><button id="lv-d0" title="Desactiva Dual Tone (por confirmar)">OFF</button></div><small id="lv-wmsg"></small></div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
-  $("lv-wr").onclick = () => lvEscritura(!LV.wr);
+  $("lv-wr").onclick = () => lvEscritura(!LV.wr); $("lv-rd").onclick = () => escenaLeer(false);
   $("lv-rs").onclick = lvRestaurar; $("lv-dg").onclick = lvDiagnostico;
   for (let i = 0; i < LV_ESC; i++) $("lk" + i).addEventListener("pointerdown", (e) => lvDown(e, i));
   $("lv-d1").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: true }); };
@@ -541,6 +542,8 @@ function vivoBomba() {
     lvPost(it.path, it.body).then((j) => {
       if (j.write && !j.write.activada && LV.wr) { lvModo(false); lvMsg(j.msg || "Se desactivó el envío", true); }
       else if (!j.ok) lvMsg(j.msg || "La pedalera no aceptó el valor", true);
+      else if (it.path === "/mover") lvMsg(j.confirmado ? "Orden de la cadena aplicado en la pedalera ✓" : "Orden enviado, pero la pedalera no lo confirmó: compruébalo en su pantalla y con el oído.", !j.confirmado);
+      else if (it.path === "/tone") lvMsg(j.confirmado === false ? "La pedalera rechazó el cambio de modelo (acuse con error)" : "Modelo enviado a la pedalera ✓", j.confirmado === false);
     }).catch(() => { lvModo(false); lvMsg("Se perdió la conexión con el auxiliar", true); })
       .finally(() => { LV.qBusy = false; vivoBomba(); });
   }, Math.max(0, 25 - (Date.now() - LV.sendT)));
@@ -623,21 +626,71 @@ function vivoCoincide(idx) {
   }
   LV.warned = ""; return true;
 }
+// Orden de la cadena: solo se envía el paso ANTES <-> DESPUÉS del amp de los bloques de fábrica (pares [slot, grupo] medidos en la pedalera; los de Mod y Delay
+// los confirmó GearBox, los demás los confirma la propia pedalera con su respuesta). Un orden "a la medida" dentro de un grupo no tiene mensaje conocido.
+const LV_MOVER = { mod: [[4, 2], [3, 5]], delay: [[5, 2], [4, 5]], reverb: [[6, 2], [5, 5]], vol: [[1, 2], [2, 5]], fxloop: [[12, 2], [9, 5]] };
+function lvMovible(nm, de, a) {
+  const p = LV_MOVER[nm]; if (!p) return false; const eq = (x, y) => x[0] === y[0] && x[1] === y[1];
+  return (eq(p[0], de) && eq(p[1], a)) || (eq(p[1], de) && eq(p[0], a));
+}
+const b64 = (u) => { let t = ""; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 function vivoSync(idxs) {
   if (!LV.wr || !S.bundle || !S.orig) return;
   for (const idx of new Set(idxs)) {
     if (!vivoCoincide(idx)) continue;
-    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false;
+    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false, modelo = false;
     now.bl.forEach((b, n) => {
-      const a = base.bl[n];
-      if (a.h.id !== b.h.id || a.h.cat !== b.h.cat || a.h.slot !== b.h.slot || a.h.group !== b.h.group) { now.bl[n] = a; sinEnviar = true; return; }
+      const a = base.bl[n], nm = DATA.blocks[n];
+      if (a.h.id !== b.h.id || a.h.cat !== b.h.cat) {          // cambio de MODELO: GearBox enciende/apaga el bloque y vuelve a cargar el tone completo (más abajo)
+        modelo = true; vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
+      }
+      if (a.h.slot !== b.h.slot || a.h.group !== b.h.group) {
+        if (lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) vivoCola("m" + t + ":" + nm, "/mover", { target: t, de: [a.h.slot, a.h.group], a: [b.h.slot, b.h.group] });
+        else { now.bl[n] = a; sinEnviar = true; return; }
+      }
       if (a.h.on !== b.h.on) vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t });
       for (const [tag, v] of b.p) if (a.p.get(tag) !== v) vivoCola("e" + t + ":" + b.h.slot + "/" + b.h.group + "/" + tag, "/knob", { bloque: b.h.slot, grupo: b.h.group, tag, valor: v, target: t });
     });
     if ((idx & 1) && now.dual !== base.dual) vivoCola("dual", "/dual", { on: now.dual });
+    if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: b64(S.bundle.recs[idx]) });   // el registro completo (ya trae perillas, encendidos y orden de este tone)
     LV.shadow[idx] = now;
-    if (sinEnviar) lvMsg("Cambiar de modelo o de orden en la cadena todavía no se envía en vivo: la pedalera sigue con el anterior hasta que recargues el tone.", true);
+    if (sinEnviar) lvMsg("Ese orden de la cadena a la medida no tiene mensaje conocido: la pedalera conserva el orden anterior hasta que recargues el tone. Antes/Después del amp sí se envía.", true);
   }
+}
+// ---- Pedalera -> editor: lee la escena que tiene la pedalera (perillas, pedales encendidos/apagados, modelos, orden) -------------------
+// La pedalera entrega el tone en EDICIÓN completo (Tone 1 + Tone 2, mismo formato que el .x3m). Se coloca en el canal del respaldo que tiene ese tone
+// (por nombre); si no está, en el primer canal vacío. Se puede deshacer, y no se manda nada de vuelta a la pedalera.
+async function escenaLeer(auto) {
+  if (LV.rd) return false; LV.rd = true;
+  try {
+    const j = await lvPost("/escena", {});
+    if (!j.ok || !j.t1 || !j.t2) { if (!auto) lvMsg(j.msg || "No se pudo leer la pedalera", true); return false; }
+    const t = [unb64(j.t1), unb64(j.t2)];
+    if (t.some((x) => x.length !== 2048)) { if (!auto) lvMsg("La pedalera mandó una escena incompleta", true); return false; }
+    const nom = t.map((x) => Tone.name(x).trim());
+    if (!nom[0]) { if (!auto) lvMsg("La pedalera no tiene un tone cargado en edición", true); return false; }
+    if (!S.bundle) { if (!auto) lvMsg("Abre primero un .x3m (o carga el respaldo de la pedalera)", true); return false; }
+    const mismo = (c) => Tone.name(S.bundle.recs[2 * c]).trim() === nom[0], dosOk = (c) => Tone.name(S.bundle.recs[2 * c + 1]).trim() === nom[1];
+    const todos = [...Array(128).keys()];
+    let ch = [S.ch, ...todos].find((c) => mismo(c) && dosOk(c));
+    if (ch === undefined) ch = [S.ch, ...todos].find(mismo);
+    let donde = "";
+    if (ch === undefined) {
+      ch = todos.find((c) => Tone.isEmpty(S.bundle.recs[2 * c]) && Tone.isEmpty(S.bundle.recs[2 * c + 1]));
+      if (ch === undefined) { lvMsg("«" + nom[0] + "» no está en el respaldo y no hay canal vacío donde ponerlo", true); return false; }
+      donde = " (no estaba en el respaldo: lo puse en el canal vacío " + chLabel(ch) + " del editor)";
+    }
+    const idxs = [2 * ch, 2 * ch + 1], igual = idxs.every((i, k) => same(S.bundle.recs[i], t[k]));
+    if (!igual) { pushUndo(idxs); idxs.forEach((i, k) => S.bundle.recs[i].set(t[k])); }
+    idxs.forEach((i) => { recalc(i); LV.shadow[i] = vivoSnap(S.bundle.recs[i]); });          // lo que viene de la pedalera no se le devuelve
+    LV.names = nom.filter(Boolean);
+    refreshRow(ch); selectCh(ch); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
+    const m = "Escena leída de la pedalera: «" + nom[0] + "»" + (j.sel === 1 && nom[1] ? " (Tone 2 seleccionado)" : "") + donde + ".";
+    lvMsg(m); if (!auto) note(m);
+    return true;
+  } catch (e) { if (!auto) lvMsg("No se pudo leer la pedalera: " + (e.message || e), true); return false; }
+  finally { LV.rd = false; }
 }
 function lvDial(i, v) {
   const el = $("lk" + i); if (!el) return;
@@ -690,13 +743,18 @@ function liveApply(j) {
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
   const tn = (j.tones || []).slice(-1)[0] || "";
   if ((j.tones || []).length) LV.names = j.tones.slice(-2).map((x) => String(x).trim());
-  if (tn !== LV.tone) { LV.shadow = {}; LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; }
+  if (tn !== LV.tone) { LV.shadow = {}; LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; if (tn) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 500; } }
   if (cambio) lvChain();
 }
 function pollVivo() {
   if (typeof fetch !== "function") return;
   const ok = BR.state === "on" && BR.info && BR.info.live && BR.info.live.connected;
-  if (!ok) { if (LV.wr) lvModo(false); liveShow(false); LV.seq = -1; return setTimeout(pollVivo, 1000); }
+  if (!ok) { if (LV.wr) lvModo(false); liveShow(false); LV.seq = -1; LV.conn = false; return setTimeout(pollVivo, 1000); }
+  if (!LV.conn) { LV.conn = true; LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 800; }      // al conectar: leer la escena de la pedalera
+  if (LV.escenaPend && S.bundle && !LV.rd && Date.now() >= LV.escenaAt && !(LV.wr && (LV.q.size || LV.qBusy))) {
+    LV.escenaPend = false;
+    escenaLeer(true).then((bien) => { if (!bien && ++LV.escenaN < 4) { LV.escenaPend = true; LV.escenaAt = Date.now() + 2000; } });
+  }
   if (LV.built && BR.info.write && (BR.infoT || 0) > (LV.wrT || 0) && LV.wr !== !!BR.info.write.activada && !LV.q.size && !LV.qBusy) { lvModo(!!BR.info.write.activada); if (!LV.wr) lvMsg("El envío se desactivó", true); }
   if (document.hidden) return setTimeout(pollVivo, 2000);
   fetch(BR.url + "/live?desde=" + (LV.seq >= 0 ? LV.seq : 99999999), { cache: "no-store" }).then((r) => r.json()).then((j) => {

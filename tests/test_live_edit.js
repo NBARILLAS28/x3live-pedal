@@ -1,7 +1,7 @@
 // Prueba en jsdom: lo que se edita en el tone abierto se manda en vivo a la pedalera. Uso: node tests/test_live_edit.js <bundle.x3m>
 const fs=require("fs"), path=require("path"), {JSDOM}=require("jsdom");
 const html=fs.readFileSync(path.join(__dirname,"../gui/my-xpedal.html"),"utf8");
-const ctl={write:false, posts:[], tones:["x"], live:null};
+const ctl={write:false, posts:[], tones:["x"], live:null, escena:null, lecturas:0};
 const mk=()=>({seq:10,perillas:[],params:{},tones:ctl.tones,switches:[]});
 const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"http://localhost/",beforeParse(w){
   w.Element.prototype.scrollIntoView=function(){};
@@ -10,6 +10,8 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o)});
     if(post){
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
+      if(/\/escena$/.test(url)){ ctl.lecturas++; return res(ctl.escena?{ok:true,write:{activada:ctl.write},...ctl.escena}:{ok:false,msg:"sin escena",write:{activada:ctl.write}},ctl.escena?200:409); }
+      if(/\/(mover|tone)$/.test(url)){ ctl.posts.push({ruta:url.replace(/.*\//,""),...body}); return res({ok:true,confirmado:true,write:{activada:true}}); }
       ctl.posts.push({ruta:url.replace(/.*\//,""),...body}); return res({ok:true,write:{activada:true}});
     }
     if(/\/status$/.test(url)) return res({online:true,devices:[],bundle:null,live:{available:true,connected:true,error:""},write:{activada:ctl.write}});
@@ -52,11 +54,31 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
     ok(ctl.posts.length===1 && ctl.posts[0].target===1,"Tone 2 usa target 1: "+JSON.stringify(ctl.posts));
     ctl.posts.length=0; E("pushUndo([1]);Tone.setDual(S.bundle.recs[1],!Tone.dual(S.bundle.recs[1]));touched(1)"); await wait(100);
     ok(ctl.posts.some(p=>p.ruta==="dual"),"Dual Tone se manda: "+JSON.stringify(ctl.posts)); }
-  // cambio de modelo: no se manda, avisa
+  // cambio de modelo: se manda el tone completo (como GearBox) y el encendido del bloque
   ctl.posts.length=0; ctl.tones=[n1]; await wait(500);
   const cat=h.cat, otro=E("modelOptions(0).find(o=>o.id!==Blk.head(S.bundle.recs[0],0).id||o.cat!==Blk.head(S.bundle.recs[0],0).cat)");
-  E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro.cat+","+otro.id+");touched(0)"); await wait(100);
-  ok(ctl.posts.filter(p=>p.ruta==="knob"&&p.bloque===h.slot&&p.grupo===h.group).length===0 && /modelo/.test($("lv-wmsg").textContent),"cambio de modelo no se envía y avisa: "+$("lv-wmsg").textContent+" / "+ctl.posts.length);
+  E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro.cat+","+otro.id+");touched(0)"); await wait(200);
+  const tn=ctl.posts.filter(p=>p.ruta==="tone");
+  ok(tn.length===1 && tn[0].n===0 && Buffer.from(tn[0].rec,"base64").equals(Buffer.from(E("Array.from(S.bundle.recs[0])"))),"cambio de modelo: manda el registro completo del Tone 1");
+  ok(ctl.posts.filter(p=>p.ruta==="bloque").length===1 && ctl.posts[0].ruta==="bloque" && ctl.posts[ctl.posts.length-1].ruta==="tone","antes del tone manda el encendido del bloque (orden de GearBox): "+ctl.posts.map(p=>p.ruta));
+  ok(/Modelo enviado/.test($("lv-wmsg").textContent),"avisa que el modelo se envió: "+$("lv-wmsg").textContent);
+  ctl.posts.length=0; E("pushUndo([0]);Blk.setParam(S.bundle.recs[0],0,"+drive+",0.77);touched(0)"); await wait(100);
+  ok(ctl.posts.length===1 && ctl.posts[0].ruta==="knob","después del cambio de modelo solo se manda la diferencia");
+  E("undo()"); await wait(200); E("undo()"); await wait(300); ctl.posts.length=0;
+  // orden de la cadena: antes <-> después del amp se manda como 0x12 (mover)
+  const pos=JSON.parse(E("JSON.stringify(DATA.blocks.map((nm,n)=>({nm,n,...Blk.head(S.bundle.recs[0],n)})))")), md=pos.find(x=>x.nm==="mod");
+  const lado=md.group===2?5:2; ctl.posts.length=0;
+  E("pushUndo([0]);moveCanon(S.bundle.recs[0],"+md.n+","+lado+");touched(0)"); await wait(150);
+  const mv=ctl.posts.filter(p=>p.ruta==="mover"), nuevo=JSON.parse(E("JSON.stringify(Blk.head(S.bundle.recs[0],"+md.n+"))"));
+  ok(mv.length===1 && mv[0].target===0 && mv[0].de[0]===md.slot && mv[0].de[1]===md.group && mv[0].a[0]===nuevo.slot && mv[0].a[1]===nuevo.group,"mover Mod antes/después: "+JSON.stringify(mv));
+  ok(/Orden de la cadena aplicado/.test($("lv-wmsg").textContent),"avisa que la pedalera confirmó el orden: "+$("lv-wmsg").textContent);
+  ctl.posts.length=0; E("pushUndo([0]);moveCanon(S.bundle.recs[0],"+md.n+","+md.group+");touched(0)"); await wait(150);
+  ok(ctl.posts.filter(p=>p.ruta==="mover").length===1,"y de vuelta a su lado");
+  // un orden a la medida (dentro del grupo del amp) no tiene mensaje conocido: no se manda y avisa
+  ctl.posts.length=0; const gt=pos.find(x=>x.nm==="gate");
+  E("pushUndo([0]);Blk.setPos(S.bundle.recs[0],"+gt.n+","+gt.group+","+(gt.slot+7)+");touched(0)"); await wait(150);
+  ok(ctl.posts.filter(p=>p.ruta==="mover").length===0 && /orden/.test($("lv-wmsg").textContent),"orden a la medida: no se envía y avisa: "+$("lv-wmsg").textContent);
+  E("undo()"); await wait(100); E("LV.shadow={}");
   // diagnóstico
   ctl.tones=[n1,n2||n1]; await wait(500); E("S.ch=0;S.tone=0"); ctl.posts.length=0;
   const antes=E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))");

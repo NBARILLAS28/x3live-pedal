@@ -1,5 +1,5 @@
 """Pruebas del auxiliar local (bridge/xpedal_bridge.py): detección, respaldo más reciente, CORS/Host."""
-import json, os, sys, tempfile, threading, time, urllib.request, urllib.error, http.client
+import base64, json, os, sys, tempfile, threading, time, urllib.request, urllib.error, http.client
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "bridge"))
 import xpedal_bridge as B
 
@@ -169,6 +169,82 @@ class DevFalso:
 v3 = B.Vivo(); df = DevFalso(); v3.dev, v3.conectado = df, True; v3.activar_escritura(True)
 ok(v3.enviar_perilla(0, 3, 0x3F100003, vref)[0] and df.sal == [(0x01, REF)] and len(df.ctrl) == 2, "USB real (falso): saludo una vez y trama al EP 0x01")
 time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2 and len(df.sal) == 2, "el saludo no se repite")
+
+
+# ---- v1.8: cadena (0x12), lectura de la escena (0x00 / 0x21), cambio de modelo (0x04); bytes copiados de chain1.pcapng (GearBox, 2026-12-03) ----
+FX = os.path.join(os.path.dirname(__file__), "fixtures")
+ok(B.VERSION == "1.8", "versión 1.8")
+ok(B.armar_mover(0, (3, 5), (4, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 03 00 05 00 04 00 02 00"), "trama 0x12 Mod después -> antes = captura")
+ok(B.armar_mover(0, (4, 2), (3, 5)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 02 00 03 00 05 00"), "trama 0x12 Mod antes -> después = captura")
+ok(B.armar_mover(0, (4, 5), (5, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 05 00 05 00 02 00"), "trama 0x12 Delay después -> antes = captura")
+ok(B.armar_leer(0xFFFFFFFF) == bytes.fromhex("0c 00 01 00 02 00 0a 40 01 03 00 00 ff ff ff ff"), "trama de lectura del tone en edición")
+ok(B.armar_consulta(3) == bytes.fromhex("0c 00 01 00 02 00 0a 40 01 03 00 21 03 00 00 00"), "trama de consulta 0x21 (tone seleccionado)")
+reg = open(os.path.join(FX, "chain1_tone_cargado.bin"), "rb").read()
+fr = B.armar_tone(0, reg)
+ok(len(reg) == 2048 and len(fr) == 9 and [len(f) for f in fr] == [256] * 8 + [48], "tone: 9 fragmentos (8 de 252 + 1 de 44 datos)")
+ok(fr[0][:4] == b"\xfc\x00\x01\x00" and all(f[2] == 4 for f in fr[1:]) and fr[-1][0] == 44, "tone: primer fragmento tipo 1, el resto tipo 4")
+cuerpo = b"".join(f[4:] for f in fr)
+ok(cuerpo[:12] == bytes.fromhex("02 02 0a 40 01 03 00 04 00 00 00 00") and cuerpo[12:] == reg, "tone: cuerpo = cabecera de GearBox + registro tal cual")
+ok(B.armar_tone(1, reg)[0][12:16] == b"\x01\0\0\0", "tone: n = 1 para el Tone 2")
+# lo que contesta la pedalera
+lec = open(os.path.join(FX, "chain1_lectura.bin"), "rb").read()
+ok(len(lec) == 4104 and B.decodificar(lec)["k"] == "escena", "la respuesta de 4104 bytes se reconoce como escena")
+ok(B.decodificar(bytes.fromhex("04000a0301400022000000000300000001000000")) == {"k": "consulta", "arg": 3, "valor": 1}, "respuesta 0x22: tone seleccionado")
+ok(B.decodificar(bytes.fromhex("02000a030140000300000000")) == {"k": "ack", "estado": 0}, "acuse 0x03 de un tone cargado")
+vv = B.Vivo(); vv.alimentar(trozos(lec, 252) + trozos(bytes.fromhex("04000a0301400022000000000300000001000000")))
+ok(vv.escena and vv.escena["t1"] == lec[8:2056] and vv.escena["t2"] == lec[2056:] and vv.tone_sel == 1 and vv.escena_seq == 1, "la escena y el tone seleccionado se guardan")
+# mover por HTTP (el auxiliar simulado)
+est.vivo.falso = True; est.vivo.escritura = False; est.vivo.simulados.clear(); est.vivo.t_envio = 0.0
+MV = {"target": 0, "de": [3, 5], "a": [4, 2]}
+ok(post("/mover", MV)[0] == 409 and not est.vivo.simulados, "con la escritura apagada no se mueve nada")
+post("/escritura", {"on": True})
+s, j = post("/mover", MV); ok(s == 200 and j["ok"] and est.vivo.simulados[-1] == B.armar_mover(0, (3, 5), (4, 2)), "POST /mover envía la trama 0x12")
+time.sleep(0.01)
+s, j = post("/mover", {"target": 0, "de": [5, 3], "a": [2, 4]}); ok(s == 409 and len(est.vivo.simulados) == 1, "un movimiento que no es de la tabla se rechaza")
+time.sleep(0.01)
+ok(post("/mover", {"target": 0, "de": [3, 5], "a": [4, 3]})[0] == 409 and post("/mover", {"target": 2, "de": [3, 5], "a": [4, 2]})[0] == 409 and post("/mover", {"target": 0, "de": "x", "a": [4, 2]})[0] in (400, 409) and post("/mover", {"target": 0})[0] == 409, "mover: pares/target/datos malos rechazados")
+time.sleep(0.01)
+ok(post("/mover", {"target": 0, "de": [7, 2], "a": [0, 5]})[0] == 409, "el Comp (posición sin confirmar) no se mueve")
+time.sleep(0.01)
+s, j = post("/mover", {"target": 1, "de": [6, 2], "a": [5, 5]}); ok(s == 200 and est.vivo.simulados[-1] == B.armar_mover(1, (6, 2), (5, 5)), "Reverb antes -> después (Tone 2)")
+# tone por HTTP
+rb64 = base64.b64encode(reg).decode()
+time.sleep(0.01)
+n0 = len(est.vivo.simulados)
+s, j = post("/tone", {"n": 0, "rec": rb64}); ok(s == 200 and j["ok"] and len(est.vivo.simulados) == n0 + 1 and est.vivo.simulados[-1] == b"".join(B.armar_tone(0, reg)), "POST /tone envía los 9 fragmentos")
+ok(post("/tone", {"n": 2, "rec": rb64})[0] == 409 and post("/tone", {"n": 0, "rec": base64.b64encode(reg[:100]).decode()})[0] == 409 and post("/tone", {"n": 0, "rec": "!!!"})[0] == 409, "tone: n/tamaño/base64 malos rechazados")
+ok(post("/tone", {"n": 0, "rec": base64.b64encode(bytes(2048)).decode()})[0] == 409, "un registro vacío (ceros) no se manda a la pedalera")
+ok(post("/tone", {"n": 0, "rec": base64.b64encode(bytes([200]) * 2048).decode()})[0] == 409, "un registro sin nombre legible no se manda")
+post("/escritura", {"on": False})
+n0 = len(est.vivo.simulados)
+ok(post("/tone", {"n": 0, "rec": rb64})[0] == 409 and len(est.vivo.simulados) == n0, "con la escritura apagada /tone no manda nada")
+# leer NO exige escritura (no cambia nada en la pedalera), y entrega los dos registros
+est.vivo.escena = {"seq": 1, "t": 0.0, "t1": lec[8:2056], "t2": lec[2056:]}; est.vivo.tone_sel = 1
+est.vivo.simulados.clear(); est.vivo.t_envio = 0.0
+s, j = post("/escena", {})
+ok(s == 200 and j["ok"] and base64.b64decode(j["t1"]) == lec[8:2056] and base64.b64decode(j["t2"]) == lec[2056:] and j["sel"] == 1 and list(est.vivo.simulados) == [B.armar_leer(0xFFFFFFFF)], "POST /escena lee el tone en edición sin activar la escritura")
+s, j = post("/escena", {"idx": 5}); ok(s == 200 and est.vivo.simulados[-1] == B.armar_leer(5), "POST /escena con idx = leer ese canal")
+time.sleep(0.01)
+ok(post("/escena", {"idx": 128})[0] == 409 and post("/escena", {"idx": -1})[0] == 409 and post("/escena", {"idx": "a"})[0] == 409, "leer: canal fuera de 0..127 rechazado")
+ok(post("/escena", {}, cabecera=False)[0] == 403 and post("/escena", {}, origin="https://malo.example")[0] == 403, "leer: mismo control de origen que escribir")
+# USB real (falso): los fragmentos van en transferencias separadas y las lecturas no tocan el contador de escrituras
+v4 = B.Vivo(); df4 = DevFalso(); v4.dev, v4.conectado = df4, True; v4.activar_escritura(True)
+ok(v4.enviar_tone(0, reg, espera=0.05)[0] and [len(d) for _, d in df4.sal] == [256] * 8 + [48] and all(ep == 1 for ep, _ in df4.sal), "USB: el tone sale en 9 transferencias al EP 0x01")
+df4.sal.clear(); v4.escritura = False; en0 = v4.enviados
+ok(v4.leer(0xFFFFFFFF, espera=0.05)[0] is None and df4.sal == [(1, B.armar_leer(0xFFFFFFFF))] and v4.enviados == en0 and v4.lecturas == 1, "USB: la lectura sale con la escritura apagada y no cuenta como escritura")
+v5 = B.Vivo(); df5 = DevFalso(); v5.dev, v5.conectado = df5, True
+th = threading.Thread(target=lambda: (time.sleep(0.08), v5.alimentar(trozos(lec, 252)))); th.start()
+esc, msg = v5.leer(0xFFFFFFFF, espera=1.0); th.join()
+ok(esc is not None and esc["t1"] == lec[8:2056], "leer espera la respuesta de la pedalera y la entrega")
+v6 = B.Vivo(); v6.escritura = True; v6.conectado = True; v6.dev = DevFalso()
+th = threading.Thread(target=lambda: (time.sleep(0.05), v6.alimentar(trozos(bytes.fromhex("04000a0300400013000000000400020001000000"))))); th.start()
+r = v6.enviar_mover(0, (3, 5), (4, 2), espera=1.0); th.join()
+ok(r == (True, "", True), "mover: la respuesta 0x13 de la pedalera con la posición nueva lo confirma: " + str(r))
+ok(v6.enviar_mover(0, (4, 5), (5, 2), espera=0.05) == (True, "", None), "mover: sin respuesta de la pedalera queda sin confirmar (None)")
+v7 = B.Vivo(); v7.escritura = True; v7.conectado = True; v7.dev = DevFalso()
+th = threading.Thread(target=lambda: (time.sleep(0.05), v7.alimentar(trozos(bytes.fromhex("02000a030140000300000000"))))); th.start()
+r = v7.enviar_tone(0, reg, espera=1.0); th.join()
+ok(r == (True, "", True), "tone: el acuse 0x03 con estado 0 lo confirma: " + str(r))
 
 # ---- un solo programa: sirve la interfaz y se cierra solo ----
 s, h, b = get("/", None)
