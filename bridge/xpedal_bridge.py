@@ -15,7 +15,7 @@ import argparse, collections, glob, json, os, platform, re, shutil, struct, subp
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.6"
+VERSION = "1.7"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -57,14 +57,20 @@ def _entero(x, lo, hi):
     return isinstance(x, int) and not isinstance(x, bool) and lo <= x <= hi
 
 
+# Rangos que no son 0..1: el umbral del Gate (bloque 0, grupo 2, tag 0x3f000000) está guardado en dB en el .x3m (-96..0).
+RANGOS_ESPECIALES = {(0, 2, 0x3F000000): (-96.0, 0.0)}
+MAX_SLOT = 15                                         # el FX Loop antes del amp está en el slot 12
+
+
 def perilla_valida(bloque, grupo, tag, valor, target=0):
     """(ok, mensaje). Acepta solo perillas con forma de las que manda GearBox."""
-    if not (_entero(bloque, 0, 11) and grupo in (2, 3, 5) and _entero(target, 0, 1)):
+    if not (_entero(bloque, 0, MAX_SLOT) and grupo in (2, 3, 5) and _entero(target, 0, 1)):
         return False, "bloque/grupo/tone fuera de lo permitido"
     if not (_entero(tag, 0, 0xFFFFFFFF) and (tag >> 24) == 0x3F and ((tag >> 16) & 0xFF) < 0x20 and (tag & 0xFFFF) < 0x40):
         return False, "ese parámetro no es una perilla"
-    if not isinstance(valor, (int, float)) or isinstance(valor, bool) or valor != valor or not (0.0 <= valor <= 1.0):
-        return False, "valor fuera de 0..1"
+    lo, hi = RANGOS_ESPECIALES.get((bloque, grupo, tag), (0.0, 1.0))
+    if not isinstance(valor, (int, float)) or isinstance(valor, bool) or valor != valor or not (lo <= valor <= hi):
+        return False, "valor fuera de %g..%g" % (lo, hi)
     return True, ""
 
 
@@ -217,6 +223,7 @@ class Vivo:
         self.simulados = collections.deque(maxlen=200)        # con --simular: lo que se habría enviado (para pruebas)
         self.falso = False
         self.err_escritura = ""
+        self.bitacora = collections.deque(maxlen=600)         # v1.7: cada intento de escritura (para el diagnóstico)
 
     def activar_escritura(self, on):
         if on and not (self.conectado or self.falso):
@@ -263,20 +270,49 @@ class Vivo:
             return False, "la escritura está apagada"
         ok, msg = perilla_valida(bloque, grupo, tag, valor, target)
         if not ok:
+            self._anota("perilla", target, bloque, grupo, tag, valor, False, msg)
             return False, msg
-        return self._enviar(armar_perilla(bloque, grupo, tag, float(valor), target), ("perilla", target, bloque, grupo, tag, float(valor)))
+        ok, msg = self._enviar(armar_perilla(bloque, grupo, tag, float(valor), target), ("perilla", target, bloque, grupo, tag, float(valor)))
+        self._anota("perilla", target, bloque, grupo, tag, float(valor), ok, msg)
+        return ok, msg
 
     def enviar_bloque(self, slot, grupo, valor, target=0):
         if not self.escritura:
             return False, "la escritura está apagada"
-        if not (_entero(slot, 0, 11) and grupo in (2, 3, 5) and _entero(target, 0, 1) and valor in (0, 1) and not isinstance(valor, bool)):
+        if not (_entero(slot, 0, MAX_SLOT) and grupo in (2, 3, 5) and _entero(target, 0, 1) and valor in (0, 1) and not isinstance(valor, bool)):
+            self._anota("bloque", target, slot, grupo, None, valor, False, "bloque/grupo/valor fuera de lo permitido")
             return False, "bloque/grupo/valor fuera de lo permitido"
-        return self._enviar(armar_bloque(slot, grupo, int(valor), target), ("bloque", target, slot, grupo, int(valor)))
+        ok, msg = self._enviar(armar_bloque(slot, grupo, int(valor), target), ("bloque", target, slot, grupo, int(valor)))
+        self._anota("bloque", target, slot, grupo, None, int(valor), ok, msg)
+        return ok, msg
 
     def enviar_dual(self, on):
         if not self.escritura:
             return False, "la escritura está apagada"
         return self._enviar(armar_ajuste(1, 36, 1 if on else 0), ("dual", 1 if on else 0))
+
+    def _anota(self, tipo, target, bloque, grupo, tag, valor, ok, msg):
+        self.bitacora.append({"t": round(time.time(), 3), "tipo": tipo, "target": target, "bloque": bloque, "grupo": grupo,
+                              "tag": tag, "valor": valor if isinstance(valor, (int, float)) and valor == valor else None, "ok": ok, "msg": msg})
+
+    def diagnostico(self):
+        """Lo enviado + si la pedalera devolvió un eco (un evento IN de la misma perilla/bloque en los 0.6 s siguientes)."""
+        with self.lock:
+            ev = list(self.eventos)
+        out = []
+        for w in list(self.bitacora):
+            eco = None
+            if w["ok"]:
+                eco = False
+                for e in ev:
+                    if e["t"] < w["t"] or e["t"] > w["t"] + 0.6:
+                        continue
+                    if w["tipo"] == "perilla" and e["k"] == "knob" and (e["bloque"], e["grupo"], e["tag"]) == (w["bloque"], w["grupo"], w["tag"]):
+                        eco = True
+                    if w["tipo"] == "bloque" and e["k"] == "switch" and e["clase"] == 0x13 and (e["bloque"], e["grupo"]) == (w["bloque"], w["grupo"]):
+                        eco = True
+            out.append(dict(w, eco=eco))
+        return out
 
     def estado_escritura(self):
         return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
@@ -592,6 +628,8 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                 except Exception:
                     desde = 0
                 return self._fin(200, "application/json", json.dumps(estado.vivo.instantanea(desde)).encode(), o)
+            if ruta == "/diag":
+                return self._fin(200, "application/json", json.dumps({"escrituras": estado.vivo.diagnostico()}).encode(), o)
             if ruta == "/bundle":
                 p = ultimo_respaldo(estado.carpeta, estado.patron)
                 if not p:

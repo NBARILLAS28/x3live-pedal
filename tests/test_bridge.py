@@ -144,6 +144,16 @@ ok(post("/bloque", {"slot": 3, "grupo": 2, "valor": 2})[0] == 409 and post("/blo
 ok(B.armar_ajuste(1, 36, 1) == R13("18 00 01 00 05 00 0a 40 01 03 00 16 01 00 00 00 00 00 00 00 24 00 00 00 01 00 00 00"), "trama de Dual Tone = captura (tweak4)")
 s, j = post("/dual", {"on": True}); ok(s == 200 and est.vivo.simulados[-1] == B.armar_ajuste(1, 36, 1), "POST /dual on")
 s, j = post("/dual", {"on": False}); ok(s == 200 and est.vivo.simulados[-1] == B.armar_ajuste(1, 36, 0), "POST /dual off")
+# v1.7: FX Loop antes del amp (slot 12), umbral del Gate en dB, bitácora
+s, j = post("/bloque", {"slot": 12, "grupo": 2, "valor": 1}); ok(s == 200, "FX Loop PRE (slot 12) se puede encender/apagar")
+s, j = post("/knob", {"bloque": 12, "grupo": 2, "tag": 0x3F000001, "valor": 0.5}); ok(s == 200, "perilla del FX Loop PRE")
+s, j = post("/knob", {"bloque": 0, "grupo": 2, "tag": 0x3F000000, "valor": -58.0}); ok(s == 200 and est.vivo.simulados[-1] == B.armar_perilla(0, 2, 0x3F000000, -58.0), "umbral del Gate en dB")
+ok(post("/knob", {"bloque": 0, "grupo": 2, "tag": 0x3F000000, "valor": -120.0})[0] == 409 and post("/knob", {"bloque": 0, "grupo": 2, "tag": 0x3F000000, "valor": 3.0})[0] == 409, "Gate fuera de -96..0 rechazado")
+ok(post("/knob", {"bloque": 4, "grupo": 5, "tag": 0x3F100000, "valor": -58.0})[0] == 409, "-58 en otra perilla sigue rechazado")
+d = json.loads(get("/diag", "null")[2])["escrituras"]
+ok(len(d) >= 5 and d[-1]["ok"] is False and d[-1]["tipo"] == "perilla" and any(x["ok"] and x["tipo"] == "bloque" for x in d), "/diag lista los intentos (aceptados y rechazados)")
+est.vivo._registrar({"k": "knob", "bloque": 5, "grupo": 5, "tag": 0x3F010002, "valor": 0.3})
+d2 = est.vivo.diagnostico(); ok(all(x["eco"] in (None, False, True) for x in d2), "diagnóstico con eco calculable")
 post("/escritura", {"on": False})
 post("/escritura", {"on": True})
 s, j = post("/escritura", {"on": False}); ok(s == 200 and not j["write"]["activada"], "se apaga la escritura")

@@ -1042,11 +1042,12 @@ function lvBuild() {
       + `${n}<b>—</b></div>`).join("") + '</div>'
     + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
     + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
-    + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button></div>'
+    + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button>'
+    + '<button id="lv-dg" hidden title="Prueba, bloque por bloque, que cada perilla del tone abierto se envía bien (mueve cada una un poquito y la regresa)">Diagnóstico</button></div>'
     + '<div class="lv-wrb" id="lv-dualb" hidden><button id="lv-d1" title="Activa Dual Tone en la pedalera (mensaje que manda GearBox; por confirmar)">Dual Tone ON</button><button id="lv-d0" title="Desactiva Dual Tone (por confirmar)">OFF</button></div><small id="lv-wmsg"></small></div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
   $("lv-wr").onclick = () => lvEscritura(!LV.wr);
-  $("lv-rs").onclick = lvRestaurar;
+  $("lv-rs").onclick = lvRestaurar; $("lv-dg").onclick = lvDiagnostico;
   for (let i = 0; i < LV_ESC; i++) $("lk" + i).addEventListener("pointerdown", (e) => lvDown(e, i));
   $("lv-d1").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: true }); };
   $("lv-d0").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: false }); };
@@ -1065,6 +1066,7 @@ function lvModo(on) {
   if (tg) { tg.innerHTML = '<i></i>EN VIVO · ' + (on ? "ENVIANDO A LA PEDALERA" : "SOLO LECTURA"); tg.classList.toggle("wr", !!on); }
   if (b) { b.textContent = on ? "Dejar de enviar" : "Enviar a la pedalera"; b.classList.toggle("on", !!on); }
   if ($("lv-rs")) $("lv-rs").hidden = !on;
+  if ($("lv-dg")) $("lv-dg").hidden = !on;
   if ($("lv-dualb")) $("lv-dualb").hidden = !on;
   for (let i = 0; i < LV_ESC; i++) { const k = $("lk" + i); if (k) k.classList.toggle("wr", !!on); }
   document.body.classList.toggle("lv-envia", !!on);
@@ -1109,6 +1111,47 @@ function lvRestaurar() {
   [...LV.moved].forEach((i) => { const o = LV.orig[lvKey(i)]; if (o != null) lvEnviar(i, o); });
   if (sin.length) lvMsg("De " + sin.map((i) => LV_KNOBS[i][0]).join(", ") + " no conocía el valor original: cambia de banco/tone en la pedalera y se restaura.", true);
   else lvMsg(LV.moved.size ? "Perillas devueltas a sus valores originales. Lo que cambiaste desde el editor se restaura cambiando de banco/tone en la pedalera." : "Nada que restaurar desde aquí. Lo que cambiaste desde el editor se restaura cambiando de banco/tone en la pedalera.");
+}
+
+// ---- Diagnóstico: recorre TODOS los bloques del tone abierto, mueve cada perilla un poquito, la regresa y reporta -------------------
+// Dice por bloque cuántas perillas se enviaron bien, cuáles rechazó el auxiliar (y por qué) y si la pedalera devolvió un eco por USB.
+const LV_GATE_DB = 0x3f000000;
+async function lvDiagnostico() {
+  if (!LV.wr || !S.bundle || LV.diag) return;
+  const idx = cur(); if (!vivoCoincide(idx)) return;
+  LV.diag = true; $("lv-dg").disabled = true; lvMsg("Diagnóstico en curso… no muevas nada.");
+  const r = S.bundle.recs[idx], t = idx & 1, t0 = Date.now() / 1000 - 0.05, esp = (ms) => new Promise((f) => setTimeout(f, ms));
+  while (LV.q.size || LV.qBusy) await esp(40);
+  const filas = [];
+  try {
+    for (let n = 0; n < DATA.blocks.length; n++) {
+      const h = Blk.head(r, n), ps = Blk.params(r, n); if (!ps.length && DATA.blocks[n] !== "cab") continue;
+      const fila = { nm: DATA.blocks[n], h, ps: ps.length, ok: 0, mal: [], eco: 0 };
+      filas.push(fila);
+      // el interruptor del bloque se manda con su mismo valor (no cambia el sonido)
+      const rb = await lvPost("/bloque", { slot: h.slot, grupo: h.group, valor: h.on ? 1 : 0, target: t });
+      fila.sw = rb.ok ? "ok" : (rb.msg || "rechazado"); if (rb.write && !rb.write.activada) throw new Error(rb.msg || "se apagó el envío");
+      for (const [tag, v] of ps) {
+        const db = tag === LV_GATE_DB && h.slot === 0 && h.group === 2, paso = db ? 2 : 0.04;
+        const nuevo = db ? (v - paso >= -96 ? v - paso : v + paso) : (v + paso <= 1 ? v + paso : v - paso);
+        const a = await lvPost("/knob", { bloque: h.slot, grupo: h.group, tag, valor: nuevo, target: t });
+        if (a.write && !a.write.activada) throw new Error(a.msg || "se apagó el envío");
+        await esp(90);
+        const b = await lvPost("/knob", { bloque: h.slot, grupo: h.group, tag, valor: v, target: t });   // regresa a como estaba
+        await esp(40);
+        if (a.ok && b.ok) fila.ok++; else fila.mal.push("0x" + tag.toString(16) + ": " + (a.msg || b.msg || "rechazado"));
+      }
+    }
+  } catch (e) { lvMsg(String(e.message || e), true); }
+  let eco = [];
+  try { eco = (await (await fetch(BR.url + "/diag", { cache: "no-store" })).json()).escrituras.filter((x) => x.t >= t0 && x.tipo === "perilla" && x.ok); } catch (e) { /* sin /diag */ }
+  filas.forEach((f) => { f.eco = eco.filter((x) => x.bloque === f.h.slot && x.grupo === f.h.group && x.eco).length; });
+  const hayEco = eco.some((x) => x.eco), nombre = (f) => (BLK[f.nm] ? BLK[f.nm][1] : f.nm) + " (" + modelName(DATA.blocks.indexOf(f.nm), f.h.cat, f.h.id) + ")";
+  const lineas = filas.map((f) => `${f.mal.length || f.sw !== "ok" ? "✗" : "✓"} ${nombre(f)} · slot ${f.h.slot}, grupo ${f.h.group}\n   perillas enviadas bien: ${f.ok}/${f.ps}` + (hayEco ? ` · con eco de la pedalera: ${f.eco}` : "")
+    + `\n   encender/apagar: ${f.sw}` + (f.mal.length ? "\n   RECHAZADAS: " + f.mal.join("; ") : ""));
+  lineas.push(hayEco ? "La pedalera devolvió eco para las perillas con eco: esas sí las recibió." : "La pedalera no devuelve eco por USB: este diagnóstico confirma que cada mensaje se envió bien, pero si el sonido cambia o no solo lo puedes confirmar con el oído. Dime qué efecto no cambia y con qué modelo.");
+  showDlg("Diagnóstico de envío · Tone " + (t + 1) + " «" + Tone.name(r).trim() + "»", lineas);
+  lvMsg(""); LV.diag = false; $("lv-dg").disabled = false;
 }
 
 // ---- Editor -> pedalera: lo que cambies en el tone abierto se manda en vivo si ese tone es el que suena ----------------

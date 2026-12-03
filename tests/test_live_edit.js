@@ -57,6 +57,19 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   const cat=h.cat, otro=E("modelOptions(0).find(o=>o.id!==Blk.head(S.bundle.recs[0],0).id||o.cat!==Blk.head(S.bundle.recs[0],0).cat)");
   E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro.cat+","+otro.id+");touched(0)"); await wait(100);
   ok(ctl.posts.filter(p=>p.ruta==="knob"&&p.bloque===h.slot&&p.grupo===h.group).length===0 && /modelo/.test($("lv-wmsg").textContent),"cambio de modelo no se envía y avisa: "+$("lv-wmsg").textContent+" / "+ctl.posts.length);
+  // diagnóstico
+  ctl.tones=[n1,n2||n1]; await wait(500); E("S.ch=0;S.tone=0"); ctl.posts.length=0;
+  const antes=E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))");
+  $("lv-dg").click(); for(let i=0;i<60 && d.getElementById("dlg").style.display!=="flex";i++) await wait(500);
+  ok(d.getElementById("dlg").style.display==="flex","el diagnóstico termina y muestra el informe");
+  const txt=d.querySelector("#dlg .box").textContent; ok(/Diagnóstico de envío/.test(txt) && /perillas enviadas bien/.test(txt),"informe: "+txt.slice(0,120));
+  const kn=ctl.posts.filter(p=>p.ruta==="knob"), nparams=JSON.parse(antes).reduce((a,x,n)=>a+(n===1?0:x.length),0);
+  ok(kn.length===2*nparams,"cada perilla se mueve y se regresa ("+kn.length+" mensajes para "+nparams+" perillas)");
+  const orig={}; JSON.parse(antes).forEach((ps,n)=>ps.forEach(([tag,v])=>{orig[n+":"+tag]=v;}));
+  const ultimo={}; kn.forEach(p=>{ultimo[p.bloque+"/"+p.grupo+"/"+p.tag]=p.valor;});
+  ok(Object.keys(ultimo).length>0 && ctl.posts.filter(p=>p.ruta==="bloque").length>0,"también prueba los interruptores de bloque");
+  ok(E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))")===antes,"el diagnóstico no cambia el tone del editor");
+  d.querySelector("#dlg .box button").click();
   // apagar: no manda
   $("lv-wr").click(); await wait(100); ctl.posts.length=0; edit("Blk.setOn(S.bundle.recs[0],7,"+on7+")"); await wait(100);
   ok(ctl.posts.length===0,"apagado no manda");
