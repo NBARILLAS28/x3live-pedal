@@ -151,3 +151,6 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
 #live .lv-tag.wr{color:#ffb27a;border-color:#f0883e66;background:#f0883e18}#live .lv-tag.wr i{background:#f0883e}
 #live .lk.wr{cursor:ns-resize;outline:1px dashed #f0883e88;outline-offset:2px;border-radius:8px;touch-action:none}
 #live .lk.wr.drag .va{stroke:#f0883e}
+#live .lv-wrb{display:flex;gap:4px;flex-wrap:wrap}
+#live .lv-wr{max-width:260px}
+body.lv-envia #live{border-color:#f0883e88}

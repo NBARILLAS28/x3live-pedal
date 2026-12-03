@@ -15,7 +15,7 @@ import argparse, collections, glob, json, os, platform, re, shutil, struct, subp
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.5"
+VERSION = "1.6"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -27,14 +27,47 @@ EP_CTRL_OUT = 0x01     # v1.5: el mismo canal, sentido PC -> pedalera (ESCRITURA
 #   1c 00 01 00 | 06 00 0a 40 | 01 03 00 15 | target u32 (0) | bloque u16, grupo u16 | flag u32 (1 = float) | tag u32 | valor float32
 # "bloque, grupo" = slot y grupo del bloque en el tone (los mismos números del .x3m: amp = 0,3; reverb después del amp = 5,5).
 # Solo cambia el tone EN EDICIÓN de la pedalera (no hace STORE): recargar el tone lo restaura.
-# Lista blanca: solo estas perillas se pueden mover desde My Xpedal. Se amplía a medida que se prueba cada una con la pedalera real.
-PERILLAS_ESCRIBIBLES = {(0, 3, 0x3F100003)}          # Drive del amp (paso 1)
-MIN_INTERVALO_ENVIO = 0.004                           # s; la interfaz manda ~30/s, esto frena cualquier ráfaga absurda
+# v1.6: se pueden mover las perillas de TODOS los bloques del tone (no solo Drive) y encender/apagar bloques; el programa manda siempre
+#   el (slot, grupo) real del bloque en el tone abierto (los números del .x3m). Lo que se acepta está acotado a lo que GearBox manda:
+#   - perilla (clase 0x15): bloque 0..11, grupo 2/3/5, tag 0x3f00xxxx..0x3f1fxxxx (los 0x3f20xxxx son campos del tone, NO perillas), valor 0..1, target 0/1 (Tone 1/2).
+#   - bloque encendido/apagado (clase 0x13, 24 bytes): 14 00 01 00 | 04 00 0a 40 | 01 03 00 13 | target u32 | slot u16, grupo u16 | valor u32 (0/1).
+#       Verificado contra tweak4.pcapng: Gate (0,2), Wah (2,2), Stomp (3,2), Mod (4,2), Delay (5,2), Amp (0,3), Cab (1,3), Comp (0,5), EQ (4,3), Reverb post (5,5).
+#   - ajuste entero (clase 0x16, 28 bytes): solo id 36 = Dual Tone (GearBox mandó target 1, valor 1 al activarlo; el 0 para apagar es lo esperable, por confirmar).
+# Todo cambia solo el tone EN EDICIÓN de la pedalera (sin STORE): recargar el tone lo restaura.
+AJUSTES_ESCRIBIBLES = {36: (0, 1)}                    # id -> valores permitidos (Dual Tone)
+MIN_INTERVALO_ENVIO = 0.004                           # s; si llegan más rápido, el auxiliar espera (no manda ráfagas a la pedalera)
 
 
-def armar_perilla(bloque, grupo, tag, valor):
-    return (b"\x1c\x00\x01\x00" + b"\x06\x00\x0a\x40" + b"\x01\x03\x00\x15" + struct.pack("<I", 0)
+def armar_perilla(bloque, grupo, tag, valor, target=0):
+    return (b"\x1c\x00\x01\x00" + b"\x06\x00\x0a\x40" + b"\x01\x03\x00\x15" + struct.pack("<I", target)
             + struct.pack("<HH", bloque, grupo) + struct.pack("<I", 1) + struct.pack("<I", tag) + struct.pack("<f", valor))
+
+
+def armar_bloque(slot, grupo, valor, target=0):
+    return (b"\x14\x00\x01\x00" + b"\x04\x00\x0a\x40" + b"\x01\x03\x00\x13" + struct.pack("<I", target)
+            + struct.pack("<HH", slot, grupo) + struct.pack("<I", valor))
+
+
+def armar_ajuste(target, ident, valor):
+    return (b"\x18\x00\x01\x00" + b"\x05\x00\x0a\x40" + b"\x01\x03\x00\x16" + struct.pack("<I", target)
+            + struct.pack("<I", 0) + struct.pack("<I", ident) + struct.pack("<I", valor))
+
+
+def _entero(x, lo, hi):
+    return isinstance(x, int) and not isinstance(x, bool) and lo <= x <= hi
+
+
+def perilla_valida(bloque, grupo, tag, valor, target=0):
+    """(ok, mensaje). Acepta solo perillas con forma de las que manda GearBox."""
+    if not (_entero(bloque, 0, 11) and grupo in (2, 3, 5) and _entero(target, 0, 1)):
+        return False, "bloque/grupo/tone fuera de lo permitido"
+    if not (_entero(tag, 0, 0xFFFFFFFF) and (tag >> 24) == 0x3F and ((tag >> 16) & 0xFF) < 0x20 and (tag & 0xFFFF) < 0x40):
+        return False, "ese parámetro no es una perilla"
+    if not isinstance(valor, (int, float)) or isinstance(valor, bool) or valor != valor or not (0.0 <= valor <= 1.0):
+        return False, "valor fuera de 0..1"
+    return True, ""
+
+
 X3M_SIZE = 16 + 256 * 2048
 ORIGENES = {"null",                                         # página abierta con doble clic (file://)
             "https://x3live-pedal.nerymatiasbarillascruz.workers.dev"}
@@ -192,20 +225,15 @@ class Vivo:
         self.err_escritura = ""
         return True, ""
 
-    def enviar_perilla(self, bloque, grupo, tag, valor):
-        """Envía UNA perilla a la pedalera. Devuelve (ok, mensaje). Solo si la escritura está activada y la perilla está en la lista blanca."""
+    def _enviar(self, trama, resumen):
+        """Manda UNA trama ya validada. Devuelve (ok, mensaje). Solo si la escritura está activada."""
         if not self.escritura:
             return False, "la escritura está apagada"
-        if (bloque, grupo, tag) not in PERILLAS_ESCRIBIBLES:
-            return False, "esa perilla todavía no está habilitada para escribir"
-        if not isinstance(valor, (int, float)) or isinstance(valor, bool) or valor != valor or not (0.0 <= valor <= 1.0):
-            return False, "valor fuera de 0..1"
-        trama = armar_perilla(bloque, grupo, tag, float(valor))
         with self.wlock:
-            ahora = time.time()
-            if ahora - self.t_envio < MIN_INTERVALO_ENVIO:
-                return False, "demasiado rápido"
-            self.t_envio = ahora
+            falta = MIN_INTERVALO_ENVIO - (time.time() - self.t_envio)
+            if falta > 0:
+                time.sleep(falta)
+            self.t_envio = time.time()
             if self.falso:
                 self.simulados.append(trama)
             else:
@@ -227,12 +255,32 @@ class Vivo:
                     self.err_escritura = "USB: %s" % e
                     return False, self.err_escritura
             self.enviados += 1
-            self.ultimo_envio = (bloque, grupo, tag, float(valor))
+            self.ultimo_envio = resumen
         return True, ""
+
+    def enviar_perilla(self, bloque, grupo, tag, valor, target=0):
+        if not self.escritura:
+            return False, "la escritura está apagada"
+        ok, msg = perilla_valida(bloque, grupo, tag, valor, target)
+        if not ok:
+            return False, msg
+        return self._enviar(armar_perilla(bloque, grupo, tag, float(valor), target), ("perilla", target, bloque, grupo, tag, float(valor)))
+
+    def enviar_bloque(self, slot, grupo, valor, target=0):
+        if not self.escritura:
+            return False, "la escritura está apagada"
+        if not (_entero(slot, 0, 11) and grupo in (2, 3, 5) and _entero(target, 0, 1) and valor in (0, 1) and not isinstance(valor, bool)):
+            return False, "bloque/grupo/valor fuera de lo permitido"
+        return self._enviar(armar_bloque(slot, grupo, int(valor), target), ("bloque", target, slot, grupo, int(valor)))
+
+    def enviar_dual(self, on):
+        if not self.escritura:
+            return False, "la escritura está apagada"
+        return self._enviar(armar_ajuste(1, 36, 1 if on else 0), ("dual", 1 if on else 0))
 
     def estado_escritura(self):
         return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
-                "permitidas": [{"bloque": b, "grupo": g, "tag": t} for (b, g, t) in sorted(PERILLAS_ESCRIBIBLES)]}
+                "formatos": ["perilla", "bloque", "dual"]}
 
     def _registrar(self, ev):
         with self.lock:
@@ -510,9 +558,14 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                 return self._fin(400, "application/json", b'{"ok":false,"msg":"JSON no valido"}', o)
             if ruta == "/escritura":
                 good, msg = estado.vivo.activar_escritura(j.get("on") is True)
-            elif ruta == "/knob":
+            elif ruta in ("/knob", "/bloque", "/dual"):
                 try:
-                    good, msg = estado.vivo.enviar_perilla(int(j["bloque"]), int(j["grupo"]), int(j["tag"]), j["valor"])
+                    if ruta == "/knob":
+                        good, msg = estado.vivo.enviar_perilla(j["bloque"], j["grupo"], j["tag"], j["valor"], j.get("target", 0))
+                    elif ruta == "/bloque":
+                        good, msg = estado.vivo.enviar_bloque(j["slot"], j["grupo"], j["valor"], j.get("target", 0))
+                    else:
+                        good, msg = estado.vivo.enviar_dual(j["on"] is True)
                 except (KeyError, TypeError, ValueError):
                     good, msg = False, "datos incompletos"
             else:

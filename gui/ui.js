@@ -69,6 +69,7 @@ function touched(...idxs) {
   idxs.forEach(recalc);
   new Set(idxs.map((i) => i >> 1)).forEach(refreshRow);
   status();
+  if (typeof vivoSync === "function" && typeof LV !== "undefined" && LV.wr) vivoSync(idxs);
 }
 
 // ---- Biblioteca ---------------------------------------------------------------------------------
@@ -469,7 +470,8 @@ pedalChip(); pollPedal();
 // Con la pedalera en WinUSB, el auxiliar entrega por /live lo que ella manda al mover perillas, cambiar de tone o el Vol Trim.
 // Esta franja solo MUESTRA: no cambia el tone abierto en el editor ni manda nada a la pedalera.
 var LVHOOK;   // (var: existe antes de que renderEdit() corra por primera vez)
-const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {}, wr: false, pe: {}, mine: {}, orig: null, sendT: 0, sendPend: null, sendTimer: 0, drag: null };
+const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {}, wr: false, pe: {}, mine: {}, orig: {}, moved: new Set(), sendT: 0, q: new Map(), qBusy: false, drag: null, names: [], shadow: {}, warned: "" };
+const LV_ESC = 6;   // perillas de la franja que se pueden mover (Drive…Verb; "Tone Vol" no: por confirmar)
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
   ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
@@ -490,16 +492,18 @@ function lvBuild() {
       + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
       + `${n}<b>—</b></div>`).join("") + '</div>'
     + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
-    + '<div class="lv-wr"><button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
-    + '<button id="lv-rs" hidden title="Devuelve Drive al valor que tenía al activar el envío">Restaurar</button><small id="lv-wmsg"></small></div>'
+    + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
+    + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button></div>'
+    + '<div class="lv-wrb" id="lv-dualb" hidden><button id="lv-d1" title="Activa Dual Tone en la pedalera (mensaje que manda GearBox; por confirmar)">Dual Tone ON</button><button id="lv-d0" title="Desactiva Dual Tone (por confirmar)">OFF</button></div><small id="lv-wmsg"></small></div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
   $("lv-wr").onclick = () => lvEscritura(!LV.wr);
   $("lv-rs").onclick = lvRestaurar;
-  const dr = $("lk0"); dr.addEventListener("pointerdown", lvDown);
+  for (let i = 0; i < LV_ESC; i++) $("lk" + i).addEventListener("pointerdown", (e) => lvDown(e, i));
+  $("lv-d1").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: true }); };
+  $("lv-d0").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: false }); };
   window.addEventListener("pointermove", lvMove); window.addEventListener("pointerup", lvUp); window.addEventListener("pointercancel", lvUp);
 }
-// ---- Escritura (paso 1): solo la perilla Drive, solo el sonido temporal de la pedalera (no guarda; al recargar el tone vuelve al original) ----
-const LV_DRIVE = 0;   // índice en LV_KNOBS
+// ---- Escritura en vivo: solo el sonido temporal de la pedalera (no guarda; al recargar el tone vuelve al original) ----
 function lvPost(ruta, cuerpo) {
   return fetch(BR.url + ruta, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Xpedal": "1" }, body: JSON.stringify(cuerpo) })
     .then((r) => r.json().catch(() => ({ ok: false, msg: "HTTP " + r.status })));
@@ -507,43 +511,90 @@ function lvPost(ruta, cuerpo) {
 function lvMsg(t, mal) { const m = $("lv-wmsg"); if (!m) return; m.textContent = t || ""; m.classList.toggle("bad", !!mal); }
 function lvKey(i) { const [, b, g, t] = LV_KNOBS[i]; return b + "/" + g + "/" + t; }
 function lvModo(on) {
-  LV.wr = !!on; LV.wrT = Date.now(); const tg = $("lv-tag"), b = $("lv-wr");
-  if (tg) tg.innerHTML = '<i></i>EN VIVO · ' + (on ? "ENVIANDO A LA PEDALERA" : "SOLO LECTURA"); if (tg) tg.classList.toggle("wr", !!on);
+  LV.wr = !!on; LV.wrT = Date.now();
+  const tg = $("lv-tag"), b = $("lv-wr");
+  if (tg) { tg.innerHTML = '<i></i>EN VIVO · ' + (on ? "ENVIANDO A LA PEDALERA" : "SOLO LECTURA"); tg.classList.toggle("wr", !!on); }
   if (b) { b.textContent = on ? "Dejar de enviar" : "Enviar a la pedalera"; b.classList.toggle("on", !!on); }
-  if ($("lv-rs")) $("lv-rs").hidden = !on; const dr = $("lk0"); if (dr) dr.classList.toggle("wr", !!on);
-  if (!on) { LV.mine = {}; clearTimeout(LV.sendTimer); LV.sendPend = null; }
+  if ($("lv-rs")) $("lv-rs").hidden = !on;
+  if ($("lv-dualb")) $("lv-dualb").hidden = !on;
+  for (let i = 0; i < LV_ESC; i++) { const k = $("lk" + i); if (k) k.classList.toggle("wr", !!on); }
+  document.body.classList.toggle("lv-envia", !!on);
+  if (!on) { LV.mine = {}; LV.q.clear(); LV.shadow = {}; LV.moved = new Set(); LV.warned = ""; }
 }
 function lvEscritura(on) {
-  if (on) { const v = LV.vals[lvKey(LV_DRIVE)]; LV.orig = v === undefined ? null : v; }
+  if (on) { LV.orig = { ...LV.vals }; LV.moved = new Set(); LV.shadow = {}; LV.warned = ""; }
   return lvPost("/escritura", { on }).then((j) => {
     lvModo(j.write ? !!j.write.activada : false);
-    if (on) lvMsg(j.ok ? (LV.orig == null ? "Listo. Arrastra Drive. (Aún no leo su valor original: para restaurar, cambia de banco)" : "Listo. Arrastra la perilla Drive hacia arriba o abajo.") : (j.msg || "No se pudo activar"), !j.ok);
+    if (on) lvMsg(j.ok ? "Listo: arrastra las perillas de aquí, o edita en el editor el tone que suena en la pedalera." : (j.msg || "No se pudo activar"), !j.ok);
     else lvMsg("");
   }).catch(() => { lvModo(false); lvMsg("No hay conexión con el auxiliar", true); });
 }
-function lvEnviar(v) {          // máx. ~30 por segundo; siempre se manda el último valor
-  v = Math.max(0, Math.min(1, v)); LV.mine[lvKey(LV_DRIVE)] = v; LV.vals[lvKey(LV_DRIVE)] = v; lvDial(LV_DRIVE, v);
-  LV.sendPend = v; const ahora = Date.now(), espera = 33 - (ahora - LV.sendT);
-  const manda = () => {
-    LV.sendTimer = 0; const x = LV.sendPend; if (x == null) return; LV.sendPend = null; LV.sendT = Date.now();
-    const [, b, g, t] = LV_KNOBS[LV_DRIVE];
-    lvPost("/knob", { bloque: b, grupo: g, tag: t, valor: x }).then((j) => {
+// Cola de envío: un mensaje a la vez, ~40/s, y si una perilla se mueve mucho solo se manda su último valor.
+function vivoCola(key, path, body) { LV.q.delete(key); LV.q.set(key, { path, body }); vivoBomba(); }
+function vivoBomba() {
+  if (LV.qBusy || !LV.q.size) return;
+  const [key, it] = LV.q.entries().next().value; LV.q.delete(key); LV.qBusy = true;
+  setTimeout(() => {
+    LV.sendT = Date.now();
+    lvPost(it.path, it.body).then((j) => {
       if (j.write && !j.write.activada && LV.wr) { lvModo(false); lvMsg(j.msg || "Se desactivó el envío", true); }
       else if (!j.ok) lvMsg(j.msg || "La pedalera no aceptó el valor", true);
-    }).catch(() => { lvModo(false); lvMsg("Se perdió la conexión con el auxiliar", true); });
-  };
-  if (espera <= 0) manda(); else if (!LV.sendTimer) LV.sendTimer = setTimeout(manda, espera);
+    }).catch(() => { lvModo(false); lvMsg("Se perdió la conexión con el auxiliar", true); })
+      .finally(() => { LV.qBusy = false; vivoBomba(); });
+  }, Math.max(0, 25 - (Date.now() - LV.sendT)));
 }
-function lvDown(e) {
+function lvEnviar(i, v) {
+  v = Math.max(0, Math.min(1, v)); const k = lvKey(i), [, b, g, t] = LV_KNOBS[i];
+  LV.mine[k] = v; LV.vals[k] = v; LV.moved.add(i); lvDial(i, v);
+  vivoCola("k" + i, "/knob", { bloque: b, grupo: g, tag: t, valor: v, target: 0 });
+}
+function lvDown(e, i) {
   if (!LV.wr) return; e.preventDefault();
-  const v = LV.vals[lvKey(LV_DRIVE)]; LV.drag = { y: e.clientY, v: v === undefined ? 0.5 : v };
-  $("lk0").classList.add("drag");
+  const v = LV.vals[lvKey(i)]; LV.drag = { i, y: e.clientY, v: v === undefined ? 0.5 : v };
+  $("lk" + i).classList.add("drag");
 }
-function lvMove(e) { if (LV.drag) lvEnviar(LV.drag.v + (LV.drag.y - e.clientY) / 150); }
-function lvUp() { if (LV.drag) { LV.drag = null; $("lk0").classList.remove("drag"); } }
+function lvMove(e) { if (LV.drag) lvEnviar(LV.drag.i, LV.drag.v + (LV.drag.y - e.clientY) / 150); }
+function lvUp() { if (LV.drag) { $("lk" + LV.drag.i).classList.remove("drag"); LV.drag = null; } }
 function lvRestaurar() {
-  if (LV.orig == null) { lvMsg("No conozco el valor original de Drive: cambia de banco/tone en la pedalera y se restaura solo.", true); return; }
-  lvEnviar(LV.orig); lvMsg("Drive devuelto a " + Math.round(LV.orig * 100) + "%");
+  const sin = [...LV.moved].filter((i) => LV.orig[lvKey(i)] == null);
+  [...LV.moved].forEach((i) => { const o = LV.orig[lvKey(i)]; if (o != null) lvEnviar(i, o); });
+  if (sin.length) lvMsg("De " + sin.map((i) => LV_KNOBS[i][0]).join(", ") + " no conocía el valor original: cambia de banco/tone en la pedalera y se restaura.", true);
+  else lvMsg(LV.moved.size ? "Perillas devueltas a sus valores originales. Lo que cambiaste desde el editor se restaura cambiando de banco/tone en la pedalera." : "Nada que restaurar desde aquí. Lo que cambiaste desde el editor se restaura cambiando de banco/tone en la pedalera.");
+}
+
+// ---- Editor -> pedalera: lo que cambies en el tone abierto se manda en vivo si ese tone es el que suena ----------------
+// Se compara el estado del tone ahora contra lo último que se mandó (al principio, contra el archivo tal como se abrió) y solo se manda la diferencia:
+// perillas de cualquier bloque, bloques encendidos/apagados y Dual Tone. Cambiar de MODELO o mover el ORDEN de la cadena todavía no se envía.
+function vivoSnap(r) {
+  const o = { dual: Tone.dual(r), bl: [] };
+  for (let n = 0; n < DATA.blocks.length; n++) o.bl.push({ h: Blk.head(r, n), p: new Map(Blk.params(r, n)) });
+  return o;
+}
+function vivoCoincide(idx) {
+  const nm = Tone.name(S.bundle.recs[idx]).trim();
+  if (!LV.names.length) { if (LV.warned !== "sin") { LV.warned = "sin"; lvMsg("Aún no sé qué tone suena en la pedalera: cámbiale de tone/banco una vez y vuelve a intentar.", true); } return false; }
+  if (!LV.names.includes(nm)) {
+    const w = nm + "|" + LV.names.join();
+    if (LV.warned !== w) { LV.warned = w; lvMsg("El tone «" + nm + "» del editor no es el que suena en la pedalera («" + LV.names.join(" / ") + "»): no envío nada para no mover bloques equivocados.", true); }
+    return false;
+  }
+  LV.warned = ""; return true;
+}
+function vivoSync(idxs) {
+  if (!LV.wr || !S.bundle || !S.orig) return;
+  for (const idx of new Set(idxs)) {
+    if (!vivoCoincide(idx)) continue;
+    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false;
+    now.bl.forEach((b, n) => {
+      const a = base.bl[n];
+      if (a.h.id !== b.h.id || a.h.cat !== b.h.cat || a.h.slot !== b.h.slot || a.h.group !== b.h.group) { now.bl[n] = a; sinEnviar = true; return; }
+      if (a.h.on !== b.h.on) vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t });
+      for (const [tag, v] of b.p) if (a.p.get(tag) !== v) vivoCola("e" + t + ":" + b.h.slot + "/" + b.h.group + "/" + tag, "/knob", { bloque: b.h.slot, grupo: b.h.group, tag, valor: v, target: t });
+    });
+    if ((idx & 1) && now.dual !== base.dual) vivoCola("dual", "/dual", { on: now.dual });
+    LV.shadow[idx] = now;
+    if (sinEnviar) lvMsg("Cambiar de modelo o de orden en la cadena todavía no se envía en vivo: la pedalera sigue con el anterior hasta que recargues el tone.", true);
+  }
 }
 function lvDial(i, v) {
   const el = $("lk" + i); if (!el) return;
@@ -595,14 +646,15 @@ function liveApply(j) {
   const tr = (j.params || {})[LV_TRIM_ID];
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
   const tn = (j.tones || []).slice(-1)[0] || "";
-  if (tn !== LV.tone) { LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; }
+  if ((j.tones || []).length) LV.names = j.tones.slice(-2).map((x) => String(x).trim());
+  if (tn !== LV.tone) { LV.shadow = {}; LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; }
   if (cambio) lvChain();
 }
 function pollVivo() {
   if (typeof fetch !== "function") return;
   const ok = BR.state === "on" && BR.info && BR.info.live && BR.info.live.connected;
   if (!ok) { if (LV.wr) lvModo(false); liveShow(false); LV.seq = -1; return setTimeout(pollVivo, 1000); }
-  if (LV.built && BR.info.write && (BR.infoT || 0) > (LV.wrT || 0) && LV.wr !== !!BR.info.write.activada && !LV.sendPend) { lvModo(!!BR.info.write.activada); if (!LV.wr) lvMsg("El envío se desactivó", true); }
+  if (LV.built && BR.info.write && (BR.infoT || 0) > (LV.wrT || 0) && LV.wr !== !!BR.info.write.activada && !LV.q.size && !LV.qBusy) { lvModo(!!BR.info.write.activada); if (!LV.wr) lvMsg("El envío se desactivó", true); }
   if (document.hidden) return setTimeout(pollVivo, 2000);
   fetch(BR.url + "/live?desde=" + (LV.seq >= 0 ? LV.seq : 99999999), { cache: "no-store" }).then((r) => r.json()).then((j) => {
     LV.seq = j.seq; liveShow(true); liveApply(j); setTimeout(pollVivo, 120);
