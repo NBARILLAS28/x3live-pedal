@@ -60,6 +60,13 @@ main{flex:1;display:flex;min-height:0}
 #tabs{display:flex;gap:4px;padding:8px 10px 0}
 #tabs button{flex:1;border-radius:8px 8px 0 0;border-bottom:0;font-size:12px;color:var(--mut);padding:6px 4px}
 #tabs button.on{background:var(--bg);color:var(--acc);border-color:var(--acc)}
+#recp{flex:1;display:flex;flex-direction:column;min-height:0}#recp[hidden]{display:none}
+#rdest{padding:8px 12px 0;font-size:11px;color:var(--acc)}
+#rlist{flex:1;overflow:auto;padding-bottom:10px}
+.ritem{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.ritem .li{flex:1;min-width:0}.ritem .ln{font-weight:600}.ritem .ls{color:var(--mut);font-size:11px;line-height:1.5;white-space:normal}
+.ritem button{padding:4px 10px;font-size:12px}
+#rmsg{color:var(--mut);font-size:11px;padding:8px 12px;border-top:1px solid var(--line);min-height:34px}
 #libp{flex:1;display:flex;flex-direction:column;min-height:0}
 #libp[hidden]{display:none}
 .lbar{display:flex;gap:6px;padding:10px 10px 0}.lbar button{flex:1;font-size:12px;padding:6px 4px}
@@ -182,9 +189,14 @@ body.lv-envia #live{border-color:#f0883e88}
 <div id="live" hidden aria-label="Pedalera en vivo (solo lectura)"></div>
 <main>
   <aside id="lib">
-    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button></div>
+    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button><button id="tab-r">Recetas</button></div>
     <input id="q" type="search" placeholder="Buscar tone…" disabled>
     <div id="list"></div>
+    <div id="recp" hidden>
+      <div id="rdest"></div>
+      <div id="rlist"></div>
+      <div id="rmsg"></div>
+    </div>
     <div id="libp" hidden>
       <div class="lbar"><button id="l-add" class="pri">Agregar .l6t…</button><button id="l-cur" disabled title="Exporta el tone actual y lo guarda en la biblioteca">Guardar tone actual</button></div>
       <div id="ldest"></div>
@@ -898,8 +910,51 @@ function exportTone() {
 
 // ---- Biblioteca de tones .l6t (en memoria; se pierde al cerrar la página) -----------------------
 function setTab(t) {
-  LIB.tab = t; $("tab-b").classList.toggle("on", t === "b"); $("tab-l").classList.toggle("on", t === "l");
-  $("q").hidden = $("list").hidden = t === "l"; $("libp").hidden = t !== "l"; if (t === "l") renderLib();
+  LIB.tab = t; $("tab-b").classList.toggle("on", t === "b"); $("tab-l").classList.toggle("on", t === "l"); $("tab-r").classList.toggle("on", t === "r");
+  $("q").hidden = $("list").hidden = t !== "b"; $("libp").hidden = t !== "l"; $("recp").hidden = t !== "r";
+  if (t === "l") renderLib(); if (t === "r") renderRecetas();
+}
+// ---- Recetas de reverb: sonidos «de ambiente» listos (Cloud, Bloom, Ghost). Cambian modelo y perillas de Mod/Delay/Reverb del tone abierto y los mandan al vivo
+// por el mismo camino de siempre (cambio de modelo con fusión). Valores 0..1 como en las perillas; Ctrl+Z lo deshace.
+const RECETAS = [
+  { nombre: "Cloud", desc: "Nube enorme y difusa: Cavernous muy largo con un chorus lento y un eco suave. Para acordes abiertos y notas largas.",
+    bloques: [
+      { b: "mod", cat: 515, id: 4, p: { Speed: 0.06, Depth: 0.55, Bass: 0.5, Treble: 0.45, Mix: 0.22 } },
+      { b: "delay", cat: 514, id: 7, p: { Time: 0.24, Fdbk: 0.35, Bass: 0.4, Treble: 0.35, Mix: 0.22 } },
+      { b: "reverb", cat: 516, id: 13, p: { Decay: 0.9, Predelay: 0.2, Tone: 0.42, Mix: 0.5 } }] },
+  { nombre: "Bloom", desc: "El reverb «florece» después de cada nota: Large Plate con predelay largo y Tube Echo. Para solos lentos.",
+    bloques: [
+      { b: "delay", cat: 514, id: 4, p: { Time: 0.19, Fdbk: 0.4, Flutter: 0.25, Drive: 0.15, Mix: 0.25 } },
+      { b: "reverb", cat: 516, id: 16, p: { Decay: 0.72, Predelay: 0.4, Tone: 0.6, Mix: 0.45 } }] },
+  { nombre: "Ghost", desc: "Oscuro y fantasmal: Dark Hall con Reverse Delay. Para atmósferas y pasajes limpios.",
+    bloques: [
+      { b: "delay", cat: 514, id: 10, p: { Time: 0.3, Fdbk: 0.3, Mix: 0.3 } },
+      { b: "reverb", cat: 516, id: 8, p: { Decay: 0.8, Predelay: 0.1, Tone: 0.3, Mix: 0.5 } }] },
+];
+function aplicarReceta(r) {
+  const m = $("rmsg");
+  if (!S.bundle) { m.textContent = "Primero abre un .x3m (o carga el respaldo de la pedalera)."; return; }
+  if (Tone.isEmpty(rec())) { m.textContent = `${chLabel(S.ch)} Tone ${S.tone + 1} está vacío: elige un tone con contenido.`; return; }
+  const idx = cur(); pushUndo([idx]); const R = rec();
+  try {
+    for (const bl of r.bloques) {
+      const n = DATA.blocks.indexOf(bl.b), nombres = knobNames(n, bl.cat, bl.id);
+      changeModel(R, n, bl.cat, bl.id);
+      for (const [nom, v] of Object.entries(bl.p)) {
+        const tag = Object.keys(nombres).map(Number).find((t) => nombres[t] === nom);
+        if (tag !== undefined) Blk.setParam(R, n, tag, Math.fround(v));
+      }
+      Blk.setOn(R, n, true); moveCanon(R, n, 5);
+    }
+  } catch (e) { S.bundle.recs[idx].set(S.undo.pop()[0][1]); m.textContent = "No se pudo aplicar «" + r.nombre + "»: " + (e.message || e); return; }
+  touched(idx); renderEdit();
+  m.textContent = `Aplicada «${r.nombre}» → ${chLabel(S.ch)} Tone ${S.tone + 1}` + (LV.wr ? " y enviada a la pedalera." : ". (La escritura al vivo está apagada: solo cambió en el editor.)") + " Ctrl+Z lo deshace.";
+}
+function renderRecetas() {
+  const can = !!S.bundle && !Tone.isEmpty(rec());
+  $("rdest").textContent = !S.bundle ? "Destino: ninguno (abre un .x3m primero)" : can ? `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} «${Tone.name(rec())}»` : `Destino: ${chLabel(S.ch)} Tone ${S.tone + 1} (vacío; elige otro canal)`;
+  $("rlist").replaceChildren(...RECETAS.map((r) => el("div", { class: "ritem" }, el("div", { class: "li" }, el("div", { class: "ln", text: r.nombre }), el("div", { class: "ls", text: r.desc })),
+    el("button", { class: "pri", text: "Aplicar", title: can ? "Cambia Mod/Delay/Reverb del tone abierto" : "Primero abre un .x3m y elige un tone con contenido", onclick: () => aplicarReceta(r) }))));
 }
 async function addLib(files) {
   const bad = [];
@@ -955,7 +1010,7 @@ $("b-open").onclick = () => $("f-x3m").click();
 $("b-l6t").onclick = () => $("f-l6t").click();
 $("f-x3m").onchange = (e) => { if (e.target.files[0]) openX3m(e.target.files[0]); e.target.value = ""; };
 $("b-exp").onclick = exportTone;
-$("tab-b").onclick = () => setTab("b"); $("tab-l").onclick = () => setTab("l");
+$("tab-b").onclick = () => setTab("b"); $("tab-l").onclick = () => setTab("l"); $("tab-r").onclick = () => setTab("r");
 $("l-add").onclick = () => $("f-lib").click(); $("l-cur").onclick = libFromCurrent;
 $("f-lib").onchange = (e) => { if (e.target.files.length) addLib([...e.target.files]); e.target.value = ""; };
 $("lq").oninput = (e) => { LIB.q = e.target.value; renderLib(); };
@@ -1093,7 +1148,8 @@ async function lvFusion(it) {
   for (const n of f.bloques) {                    // del bloque nuevo: modelo y encendido del editor; las perillas que ya tenía la pedalera conservan su valor de la pedalera
     const h = Blk.head(f.rec, n), viejas = new Map(Blk.params(R, n));
     Blk.setIdCat(R, n, h.cat, h.id); Blk.setOn(R, n, h.on);
-    Blk.setParams(R, n, Blk.params(f.rec, n).map(([t, v]) => [t, viejas.has(t) ? viejas.get(t) : v]));
+    const forz = new Map((f.forzar && f.forzar[n]) || []);       // perillas que el editor cambió a propósito (p. ej. una receta): esas ganan
+    Blk.setParams(R, n, Blk.params(f.rec, n).map(([t, v]) => [t, forz.has(t) ? forz.get(t) : viejas.has(t) ? viejas.get(t) : v]));
   }
   it.body.rec = b64(R); return true;
 }
@@ -1202,11 +1258,13 @@ function vivoSync(idxs) {
   if (!LV.wr || !S.bundle || !S.orig) return;
   for (const idx of new Set(idxs)) {
     if (!vivoCoincide(idx)) continue;
-    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false, modelo = false; const cambiados = [];
+    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false, modelo = false; const cambiados = [], forzar = {};
     now.bl.forEach((b, n) => {
       const a = base.bl[n], nm = DATA.blocks[n];
       if (a.h.id !== b.h.id || a.h.cat !== b.h.cat) {          // cambio de MODELO: GearBox enciende/apaga el bloque y vuelve a cargar el tone completo (más abajo)
-        modelo = true; cambiados.push(n); vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
+        modelo = true; cambiados.push(n); forzar[n] = [...b.p].filter(([tag, v]) => a.p.has(tag) && a.p.get(tag) !== v);
+        if ((a.h.slot !== b.h.slot || a.h.group !== b.h.group) && lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) vivoCola("m" + t + ":" + nm, "/mover", { target: t, de: [a.h.slot, a.h.group], a: [b.h.slot, b.h.group] });
+        vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
       }
       if (a.h.slot !== b.h.slot || a.h.group !== b.h.group) {
         if (lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) {
@@ -1220,7 +1278,7 @@ function vivoSync(idxs) {
       for (const [tag, v] of b.p) if (a.p.get(tag) !== v) vivoCola("e" + t + ":" + b.h.slot + "/" + b.h.group + "/" + tag, "/knob", { bloque: b.h.slot, grupo: b.h.group, tag, valor: v, target: t });
     });
     if ((idx & 1) && now.dual !== base.dual) vivoCola("dual", "/dual", { on: now.dual });
-    if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: "" }, { t, bloques: cambiados, rec: S.bundle.recs[idx].slice(), nombre: Tone.name(S.bundle.recs[idx]).trim() });   // el registro se arma al enviar, desde el estado actual de la pedalera
+    if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: "" }, { t, bloques: cambiados, forzar, rec: S.bundle.recs[idx].slice(), nombre: Tone.name(S.bundle.recs[idx]).trim() });   // el registro se arma al enviar, desde el estado actual de la pedalera
     LV.shadow[idx] = now;
     if (sinEnviar) lvMsg("Ese orden de la cadena a la medida no tiene mensaje conocido: la pedalera conserva el orden anterior hasta que recargues el tone. Antes/Después del amp sí se envía.", true);
   }

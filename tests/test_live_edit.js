@@ -89,6 +89,20 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   E("pushUndo([0]);Blk.setPos(S.bundle.recs[0],"+gt.n+","+gt.group+","+(gt.slot+7)+");touched(0)"); await wait(150);
   ok(ctl.posts.filter(p=>p.ruta==="mover").length===0 && /orden/.test($("lv-wmsg").textContent),"orden a la medida: no se envía y avisa: "+$("lv-wmsg").textContent);
   E("undo()"); await wait(100); E("LV.shadow={}");
+  // Recetas de reverb: pestaña con 3 recetas; Cloud cambia Mod/Delay/Reverb, las perillas de la receta ganan sobre las de la pedalera y se manda un solo tone
+  $("tab-r").click(); ok(!$("recp").hidden && $("list").hidden && d.querySelectorAll("#rlist .ritem").length===3,"pestaña Recetas con 3 recetas");
+  E("S.ch=0;S.tone=0"); ctl.tones=[n1]; await wait(1800); ctl.posts.length=0;
+  const recAntes=Buffer.from(E("Array.from(S.bundle.recs[0])")), rec2=Buffer.from(E("Array.from(S.bundle.recs[1])")); const pedR=Buffer.from(recAntes); pedR.writeFloatLE(3.5,96);
+  ctl.escena={t1:pedR.toString("base64"),t2:rec2.toString("base64"),sel:0,idx:4294967295,seq:2};
+  d.querySelectorAll("#rlist .ritem button")[0].click(); await wait(500);
+  const tR=ctl.posts.filter(p=>p.ruta==="tone"); ok(tR.length===1,"la receta manda un solo tone completo: "+ctl.posts.map(p=>p.ruta));
+  if(tR.length){ const rr=Uint8Array.from(Buffer.from(tR[0].rec,"base64")), idr=E("DATA.blocks.indexOf('reverb')"), hr=JSON.parse(E("JSON.stringify(Blk.head(Uint8Array.from("+JSON.stringify(Array.from(rr))+"),"+idr+"))"));
+    ok(hr.cat===516 && hr.id===13 && hr.on,"Reverb = Cavernous encendido: "+JSON.stringify(hr));
+    const pr=E("Blk.params(Uint8Array.from("+JSON.stringify(Array.from(rr))+"),"+idr+")"), dec=pr.find(x=>x[0]===0x3f100000);
+    ok(dec && Math.abs(dec[1]-0.9)<1e-6,"la perilla Decay de la receta (0.9) gana sobre la de la pedalera: "+JSON.stringify(pr));
+    ok(Buffer.from(rr).readFloatLE(96)===3.5,"y el Vol Trim de la pedalera se conserva"); }
+  ok(/Aplicada «Cloud»/.test($("rmsg").textContent),"avisa: "+$("rmsg").textContent);
+  E("undo()"); await wait(300); E("LV.shadow={}"); ctl.escena=null; $("tab-b").click();
   // diagnóstico
   ctl.tones=[n1,n2||n1]; await wait(500); E("S.ch=0;S.tone=0"); ctl.posts.length=0;
   const antes=E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))");

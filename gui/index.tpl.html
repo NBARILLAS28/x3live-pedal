@@ -26,9 +26,14 @@
 <div id="live" hidden aria-label="Pedalera en vivo (solo lectura)"></div>
 <main>
   <aside id="lib">
-    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button></div>
+    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button><button id="tab-r">Recetas</button></div>
     <input id="q" type="search" placeholder="Buscar tone…" disabled>
     <div id="list"></div>
+    <div id="recp" hidden>
+      <div id="rdest"></div>
+      <div id="rlist"></div>
+      <div id="rmsg"></div>
+    </div>
     <div id="libp" hidden>
       <div class="lbar"><button id="l-add" class="pri">Agregar .l6t…</button><button id="l-cur" disabled title="Exporta el tone actual y lo guarda en la biblioteca">Guardar tone actual</button></div>
       <div id="ldest"></div>
