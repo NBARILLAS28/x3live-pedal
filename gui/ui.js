@@ -182,8 +182,8 @@ const D_ = { drag: null };     // bloque que se está arrastrando
 function lane(t) {
   const r = S.bundle.recs[S.ch * 2 + t], sel = S.tone === t;
   const L = el("div", { class: "lane" + (sel ? " sel" : ""), "data-tname": Tone.isEmpty(r) ? "" : Tone.name(r) });
-  const dual = t === 1 && !Tone.dual(r);
-  const head = el("div", { class: "lhead", onclick: () => { if (!sel) { S.tone = t; S.blk = 0; renderEdit(); status(); } } }, el("b", { text: "TONE " + (t + 1) }),
+  const sinDual = !Tone.dual(S.bundle.recs[S.ch * 2 + 1]) && !Tone.isEmpty(S.bundle.recs[S.ch * 2 + 1]);       // Dual Tone apagado: en la salida mono solo suena Tone 2
+  const head = el("div", { class: "lhead", onclick: () => { if (!sel) { S.tone = t; S.blk = 0; renderEdit(); status(); } } }, el("b", { text: "TONE " + (t + 1) }), el("small", { class: "lside", text: t ? "derecha · mono" : "izquierda" }),
     el("span", { text: Tone.isEmpty(r) ? "vacío" : (Tone.name(r) || "sin nombre") }));
   L.append(head);
   if (Tone.isEmpty(r)) {
@@ -192,7 +192,7 @@ function lane(t) {
       onclick: () => { const i = S.ch * 2 + t; pushUndo([i]); S.bundle.recs[i].set(S.bundle.recs[S.ch * 2 + 1 - t]); touched(i); renderList(); renderEdit(); } })));
     return L;
   }
-  if (dual) { L.classList.add("dim"); head.querySelector("span").textContent += " · Dual Tone apagado"; }
+  if (sinDual && t === 0) { L.classList.add("dim"); head.querySelector("span").textContent += " · no suena con Dual Tone apagado (la salida mono es Tone 2)"; }
   const chain = el("div", { class: "chain" }, el("div", { class: "io", text: "IN" }), el("div", { class: "wire" }));
   const order = chainOrder(r);
   const groups = [2, 3, 5]; const odd = order.filter((b) => !groups.includes(b.group));
@@ -780,6 +780,7 @@ function vivoSync(idxs) {
       for (const [tag, v] of b.p) if (a.p.get(tag) !== v) vivoCola("e" + t + ":" + b.h.slot + "/" + b.h.group + "/" + tag, "/knob", { bloque: b.h.slot, grupo: b.h.group, tag, valor: v, target: t });
     });
     if ((idx & 1) && now.dual !== base.dual) vivoCola("dual", "/dual", { on: now.dual });
+    if (!(idx & 1) && !Tone.dual(S.bundle.recs[idx | 1])) lvMsg("Dual Tone está APAGADO: por la salida mono solo suena Tone 2, así que lo que cambies en Tone 1 no se oye. Enciende Dual Tone, o edita Tone 2.", true);
     if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: "" }, { t, bloques: cambiados, forzar, rec: S.bundle.recs[idx].slice(), nombre: Tone.name(S.bundle.recs[idx]).trim() });   // el registro se arma al enviar, desde el estado actual de la pedalera
     LV.shadow[idx] = now;
     if (sinEnviar) lvMsg("Ese orden de la cadena a la medida no tiene mensaje conocido: la pedalera conserva el orden anterior hasta que recargues el tone. Antes/Después del amp sí se envía.", true);
@@ -868,9 +869,10 @@ function liveApply(j) {
   else if (avisoMax > LV.avisoSeq) {
     const nuevos = avisos.filter((e) => e.seq > LV.avisoSeq), canal = nuevos.filter((e) => e.clase === 39 && Number.isInteger(e.idx) && e.idx >= 0 && e.idx < 128).pop();
     LV.avisoSeq = avisoMax;
-    const propio = canal && LV.canalPedido && LV.canalPedido.idx === canal.idx && Date.now() - LV.canalPedido.t < 5000;      // lo cargué yo desde el editor: no se pisa lo que tiene el editor
-    if (canal && !propio) LV.pedalCh = canal.idx;
-    if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
+    // También cuando el canal lo cargué yo desde el editor: el respaldo del editor puede estar desactualizado (p. ej. «Down The Hall» en el editor y «LEAD NERY 1» en la pedalera);
+    // lo que suena es lo de la pedalera, así que el editor lo refleja (queda en el historial: Ctrl+Z lo devuelve) y las ediciones en vivo caen en el tone correcto.
+    if (canal) LV.pedalCh = canal.idx;
+    LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700;
   }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;

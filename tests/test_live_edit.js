@@ -115,10 +115,10 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   await wait(2200); ctl.eventos=[{k:"aviso",clase:35,seq:600,t:1},{k:"aviso",clase:39,idx:6,seq:601,t:1}]; await wait(2800);
   ok(E("S.ch")===6 && E("Array.from(S.bundle.recs[12])").join()===E("Array.from(S.bundle.recs[0])").join(),"el aviso con canal 6 (2C) lleva el editor a ese canal y le pone lo que tiene la pedalera: ch="+E("S.ch"));
   E("undo()"); ctl.eventos=[]; ctl.escena=null; E("selectCh(0)"); await wait(200);
-  // si el canal lo cargué yo desde el editor, no se vuelve a leer encima de lo que tiene el editor
+  // si el canal lo cargué yo desde el editor, se lee lo que la pedalera tiene en él y el editor lo refleja (el respaldo puede estar desactualizado)
   ctl.escena={t1:Buffer.from(E("Array.from(S.bundle.recs[0])")).toString("base64"),t2:Buffer.from(E("Array.from(S.bundle.recs[1])")).toString("base64"),sel:0,idx:4294967295,seq:11};
   E("lvCanal(9)"); const lec9=ctl.lecturas; ctl.eventos=[{k:"aviso",clase:35,seq:700,t:1},{k:"aviso",clase:39,idx:9,seq:701,t:1}]; await wait(2800);
-  ok(ctl.lecturas===lec9 && E("S.ch")===0,"el aviso de un canal que pedí yo no dispara una lectura que pise el editor ("+(ctl.lecturas-lec9)+" lecturas)");
+  ok(ctl.lecturas>lec9 && E("S.ch")===9,"el aviso de un canal que pedí yo trae al editor lo que tiene la pedalera ("+(ctl.lecturas-lec9)+" lecturas, ch="+E("S.ch")+")");
   ctl.eventos=[]; ctl.escena=null; ctl.posts.length=0;
   // Guardar en la pedalera: respaldo + confirmación explícita antes de escribir
   ctl.posts.length=0; E("S.ch=3;S.tone=0");

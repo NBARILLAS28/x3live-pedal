@@ -165,3 +165,5 @@ body.lv-envia #live{border-color:#f0883e88}
 #live .lv-wr button.pide{border-color:#ff5d5d;background:#ff5d5d33;color:#ffd0d0;animation:pide .6s ease-in-out infinite alternate}
 @keyframes pide{to{box-shadow:0 0 0 3px #ff5d5d66}}
 #lv-wmsg.bad{color:#ff8b8b;font-weight:600;font-size:12px}
+
+.lhead .lside{font-size:10px;color:var(--mut);margin:0 8px 0 4px;font-weight:400}
