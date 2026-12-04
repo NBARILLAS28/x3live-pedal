@@ -75,11 +75,13 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   E("undo()"); await wait(200); E("undo()"); await wait(300); ctl.posts.length=0;
   // orden de la cadena: antes <-> después del amp se manda como 0x12 (mover)
   const pos=JSON.parse(E("JSON.stringify(DATA.blocks.map((nm,n)=>({nm,n,...Blk.head(S.bundle.recs[0],n)})))")), md=pos.find(x=>x.nm==="mod");
-  const lado=md.group===2?5:2; ctl.posts.length=0;
+  const lado=md.group===2?5:2;
+  E("pushUndo([0]);Blk.setOn(S.bundle.recs[0],"+md.n+",false);touched(0)"); await wait(150); ctl.posts.length=0;          // Mod apagado: la pedalera lo enciende al moverlo
   E("pushUndo([0]);moveCanon(S.bundle.recs[0],"+md.n+","+lado+");touched(0)"); await wait(150);
   const mv=ctl.posts.filter(p=>p.ruta==="mover"), nuevo=JSON.parse(E("JSON.stringify(Blk.head(S.bundle.recs[0],"+md.n+"))"));
   ok(mv.length===1 && mv[0].target===0 && mv[0].de[0]===md.slot && mv[0].de[1]===md.group && mv[0].a[0]===nuevo.slot && mv[0].a[1]===nuevo.group,"mover Mod antes/después: "+JSON.stringify(mv));
   ok(/Orden de la cadena aplicado/.test($("lv-wmsg").textContent),"avisa que la pedalera confirmó el orden: "+$("lv-wmsg").textContent);
+  const bl=ctl.posts.filter(p=>p.ruta==="bloque"); ok(bl.some(p=>p.slot===nuevo.slot&&p.grupo===nuevo.group&&p.valor===0),"al mover un bloque apagado vuelve a mandar su apagado (la pedalera lo enciende al moverlo): "+JSON.stringify(bl));
   ctl.posts.length=0; E("pushUndo([0]);moveCanon(S.bundle.recs[0],"+md.n+","+md.group+");touched(0)"); await wait(150);
   ok(ctl.posts.filter(p=>p.ruta==="mover").length===1,"y de vuelta a su lado");
   // un orden a la medida (dentro del grupo del amp) no tiene mensaje conocido: no se manda y avisa

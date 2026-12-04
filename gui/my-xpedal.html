@@ -1209,7 +1209,11 @@ function vivoSync(idxs) {
         modelo = true; cambiados.push(n); vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
       }
       if (a.h.slot !== b.h.slot || a.h.group !== b.h.group) {
-        if (lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) vivoCola("m" + t + ":" + nm, "/mover", { target: t, de: [a.h.slot, a.h.group], a: [b.h.slot, b.h.group] });
+        if (lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) {
+          vivoCola("m" + t + ":" + nm, "/mover", { target: t, de: [a.h.slot, a.h.group], a: [b.h.slot, b.h.group] });
+          // la pedalera ENCIENDE el bloque al moverlo (visto en la prueba real con Reverb apagado): se vuelve a mandar su encendido tal como lo tiene el editor
+          if (!b.h.on || a.h.on !== b.h.on) vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t });
+        }
         else { now.bl[n] = a; sinEnviar = true; return; }
       }
       if (a.h.on !== b.h.on) vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t });
