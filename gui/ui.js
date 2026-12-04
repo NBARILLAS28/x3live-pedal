@@ -845,6 +845,9 @@ function liveApply(j) {
       LV.vals[k] = v; lvDial(i, v);
     }
   });
+  // la pedalera avisa (clases 0x23 / 0x27) cuando se cambia de canal o de banco con sus botones: se vuelve a leer su escena y el editor la sigue
+  const avisoMax = (j.eventos || []).filter((e) => e.k === "aviso").reduce((m, e) => Math.max(m, e.seq), -1);
+  if (LV.avisoSeq === undefined) LV.avisoSeq = avisoMax; else if (avisoMax > LV.avisoSeq) { LV.avisoSeq = avisoMax; LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = x.valor;
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
   LV_PEDALS.forEach(([, c, b, g], i) => {

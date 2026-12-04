@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.1"
+VERSION = "1.9.2"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -290,7 +290,7 @@ def decodificar(m):
         a, b, v = struct.unpack_from("<HHI", m, 12)
         return {"k": "switch", "clase": clase, "bloque": a, "grupo": b, "valor": v}
     if clase in (0x23, 0x27):                                # avisos de cambio de tone / banco
-        return {"k": "aviso", "clase": clase}
+        return {"k": "aviso", "clase": clase, "hex": m[:48].hex()}          # v1.9.2: se guardan los bytes para averiguar qué canal/banco avisa la pedalera
     return {"k": "raw", "clase": clase, "hex": m[:64].hex()}
 
 
@@ -442,6 +442,26 @@ class Vivo:
         with self.lock:
             bien = any(e["seq"] > seq0 and e["k"] == "ack" and e["estado"] == 0 for e in self.eventos)
         return True, "", bien
+
+    def sondear(self, args, espera=0.5):
+        """v1.9.2: SOLO LECTURA. Manda consultas 0x21 (las mismas que GearBox) con cada argumento y devuelve {arg: valor o None}: sirve para averiguar
+        qué argumento contesta el canal/banco seleccionado en la pedalera. No cambia nada en ella."""
+        out = {}
+        for a in args:
+            if not _entero(a, 0, 31):
+                return {}, "argumento fuera de 0..31"
+            seq0 = self._seq_ev()
+            ok, msg = self._enviar(armar_consulta(a), ("sonda", a), lectura=True)
+            if not ok:
+                return out, msg
+            if self.falso:
+                out[a] = None
+                continue
+            self._espera(lambda: self._evento_desde(seq0, lambda e: e["k"] == "consulta" and e["arg"] == a), espera)
+            with self.lock:
+                v = [e["valor"] for e in self.eventos if e["seq"] > seq0 and e["k"] == "consulta" and e["arg"] == a]
+            out[a] = v[0] if v else None
+        return out, ""
 
     def cargar_canal(self, idx):
         """Selecciona en la pedalera el canal idx (0..127 = 1A..32D) como lo haría GearBox al cargarlo: cambia el tone en edición, no escribe memoria."""
@@ -892,6 +912,14 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                         good, msg = estado.vivo.enviar_dual(j["on"] is True)
                 except (KeyError, TypeError, ValueError):
                     good, msg = False, "datos incompletos"
+            elif ruta == "/sonda":
+                try:
+                    res, msg = estado.vivo.sondear([int(x) for x in j["args"]][:32])
+                    good = not msg
+                except (KeyError, TypeError, ValueError):
+                    res, msg, good = {}, "datos incompletos", False
+                cuerpo = json.dumps({"ok": good, "msg": msg, "valores": {str(k): v for k, v in res.items()}}).encode()
+                return self._fin(200 if good else 409, "application/json", cuerpo, o)
             elif ruta in ("/guardar/preparar", "/guardar"):
                 extra = {}
                 try:

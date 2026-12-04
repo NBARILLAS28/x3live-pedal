@@ -2,7 +2,7 @@
 const fs=require("fs"), path=require("path"), {JSDOM}=require("jsdom");
 const html=fs.readFileSync(path.join(__dirname,"../gui/my-xpedal.html"),"utf8");
 const ctl={write:false, posts:[], tones:["x"], live:null, escena:null, lecturas:0};
-const mk=()=>({seq:10,perillas:[],params:{},tones:ctl.tones,switches:[]});
+const mk=()=>({seq:10,perillas:[],params:{},tones:ctl.tones,switches:[],eventos:ctl.eventos||[]});
 const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"http://localhost/",beforeParse(w){
   w.Element.prototype.scrollIntoView=function(){};
   w.fetch=(url,opt)=>{
@@ -105,6 +105,11 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
     ok(Buffer.from(rr).readFloatLE(96)===3.5,"y el Vol Trim de la pedalera se conserva"); }
   ok(/Aplicada «Cloud»/.test($("rmsg").textContent),"avisa: "+$("rmsg").textContent);
   E("undo()"); await wait(300); E("LV.shadow={}"); ctl.escena=null; $("tab-b").click();
+  // la pedalera avisa (0x23/0x27) al cambiar de canal con sus botones: el editor vuelve a leer su escena
+  ctl.escena={t1:Buffer.from(E("Array.from(S.bundle.recs[0])")).toString("base64"),t2:Buffer.from(E("Array.from(S.bundle.recs[1])")).toString("base64"),sel:0,idx:4294967295,seq:9};
+  await wait(2200); const lecAv=ctl.lecturas; ctl.eventos=[{k:"aviso",clase:35,seq:500,t:1}]; await wait(2800);
+  ok(ctl.lecturas>lecAv,"un aviso de cambio de canal de la pedalera hace que el editor lea su escena ("+(ctl.lecturas-lecAv)+" lecturas)");
+  ctl.eventos=[]; ctl.escena=null;
   // Guardar en la pedalera: respaldo + confirmación explícita antes de escribir
   ctl.posts.length=0; E("S.ch=3;S.tone=0");
   ok(!$("lv-sv").hidden,"con el envío activo aparece «Guardar en la pedalera»");
