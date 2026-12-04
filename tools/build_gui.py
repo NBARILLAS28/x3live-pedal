@@ -1,5 +1,5 @@
 """Genera gui/data.json (tablas de x3data) y gui/my-xpedal.html (un solo archivo, sin dependencias)."""
-import json, os, sys
+import base64, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "x3lib"))
@@ -33,6 +33,9 @@ def main():
         json.dump(data, f, ensure_ascii=False, indent=1)
     rd = lambda n: open(os.path.join(gui, n), encoding="utf-8").read()
     html = rd("index.tpl.html")
+    with open(os.path.join(gui, "icon-128.png"), "rb") as f:                # icono del programa, incrustado (un solo archivo)
+        icono = "data:image/png;base64," + base64.b64encode(f.read()).decode()
+    html = html.replace("__ICON__", icono)
     html = (html.replace("/*__CSS__*/", rd("style.css"))
                 .replace("/*__DATA__*/", "const DATA = " + json.dumps(data, ensure_ascii=False) + ";")
                 .replace("/*__CORE__*/", rd("core.js"))

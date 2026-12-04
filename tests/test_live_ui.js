@@ -45,6 +45,14 @@ const knob=(b,g,t,v)=>({bloque:b,grupo:g,tag:t,valor:v});
   ok($("lk0").classList.contains("hot"),"la perilla movida se resalta");
   ok($("lv-trim").textContent==="+8.5 dB","Vol Trim +8.5: "+$("lv-trim").textContent);
   ok(!/\bon\b/.test($("lp1").className) && /\bon\b/.test($("lp2").className),"Stomp se apaga y Mod se enciende en vivo");
+  // Mod ANTES del amp (19:4/2, visto en la pedalera real) y Delay antes del amp (19:5/2); gana el cambio más reciente entre las dos posiciones
+  ctl.live={...ctl.live,seq:12,switches:[{clase:19,bloque:3,grupo:5,valor:1,seq:3},{clase:19,bloque:4,grupo:2,valor:0,seq:9},{clase:19,bloque:5,grupo:2,valor:1,seq:8}]};
+  await wait(400);
+  ok(!/\bon\b/.test($("lp2").className) && !/\bun\b/.test($("lp2").className),"Mod antes del amp (19:4/2=0, más reciente) lo apaga");
+  ok(/\bon\b/.test($("lp3").className),"Delay antes del amp (19:5/2=1) se enciende");
+  ctl.live={...ctl.live,seq:13,switches:[{clase:19,bloque:3,grupo:5,valor:1,seq:3},{clase:19,bloque:4,grupo:2,valor:1,seq:12}]};
+  await wait(400);
+  ok(/\bon\b/.test($("lp2").className),"Mod antes del amp se enciende al pisarlo");
   await wait(800); ok(!$("lk0").classList.contains("hot"),"el resaltado se apaga");
   ok(ctl.posts===0,"nunca manda nada (solo GET)");
   ctl.status="on"; await wait(4500);

@@ -38,16 +38,32 @@ const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
   ok(tiles.length>0,"hay bloques movibles ("+tiles.length+")");
   const pre=lane.querySelector(".grp.pre"), post=lane.querySelector(".grp.post"); ok(pre&&post,"grupos pre/post");
   const inPre=[...pre.querySelectorAll(".tw")].length, inPost=[...post.querySelectorAll(".tw")].length;
-  const src=tiles[0], srcInPre=pre.contains(src), tgt=srcInPre?post:pre;
+  const src=tiles.find(t=>["mod","delay","reverb","vol","fxloop","comp"].includes(t.dataset.nm)), srcInPre=pre.contains(src), tgt=srcInPre?post:pre;
   const D=dt(); src.dispatchEvent(ev("dragstart",D));
   const over=ev("dragover",D); tgt.dispatchEvent(over); ok(over.defaultPrevented,"dragover acepta destino contrario");
-  const same=ev("dragover",D); (srcInPre?pre:post).dispatchEvent(same); ok(!same.defaultPrevented,"dragover rechaza mismo grupo");
+  const same=ev("dragover",D); (srcInPre?pre:post).dispatchEvent(same); ok(same.defaultPrevented,"dragover acepta la misma zona (reordenar)");
   tgt.dispatchEvent(ev("drop",D)); await wait(20);
   const lane2=d.querySelector(".lane.sel"); const pre2=lane2.querySelector(".grp.pre"), post2=lane2.querySelector(".grp.post");
   const n2=[ [...pre2.querySelectorAll(".tw")].length, [...post2.querySelectorAll(".tw")].length ];
   ok(srcInPre? (n2[0]===inPre-1 && n2[1]===inPost+1) : (n2[0]===inPre+1 && n2[1]===inPost-1),"el bloque cambió de grupo "+[inPre,inPost]+"->"+n2);
   ok(!$("b-undo").disabled,"drop deja deshacer"); $("b-undo").click();
   const lane3=d.querySelector(".lane.sel"); ok([...lane3.querySelectorAll(".grp.pre .tw")].length===inPre,"deshacer devuelve el bloque");
+  // reordenar dentro de la misma zona: soltar el ÚLTIMO bloque de DESPUÉS sobre el primero (mitad izquierda) lo deja primero
+  { const lp=d.querySelector(".lane.sel .grp.post"); const ts=[...lp.querySelectorAll(".tw")];
+    if (ts.length>=2) { const nm=ts[ts.length-1].dataset.nm, D2=dt();
+      ts[ts.length-1].dispatchEvent(ev("dragstart",D2));
+      const e2=ev("drop",D2); e2.clientX=-1e6; ts[0].dispatchEvent(e2); await wait(20);   // jsdom: rect en 0 → clientX negativo = mitad izquierda
+      const nuevo=[...d.querySelectorAll(".lane.sel .grp.post .tw")].map(t=>t.dataset.nm);
+      ok(nuevo[0]===nm && nuevo.length===ts.length,"reordenar en la misma zona: "+nm+" queda primero ("+nuevo+")");
+      ok(!!d.getElementById("toast") && d.getElementById("toast").classList.contains("on"),"avisa que es experimental");
+      $("b-undo").click(); } }
+  // soltar un efecto junto al amp: sobre la mitad derecha del AMP queda entre amp y cab
+  { const lp=d.querySelector(".lane.sel"); const fx=[...lp.querySelectorAll(".grp.post .tw, .grp.pre .tw")].find(t=>["mod","delay","reverb","vol","fxloop"].includes(t.dataset.nm));
+    if (fx) { const nm=fx.dataset.nm, D3=dt(); fx.dispatchEvent(ev("dragstart",D3));
+      const amp=lp.querySelector('.grp.amp .tw[data-nm="amp"]'), e3=ev("drop",D3); e3.clientX=1e6; amp.dispatchEvent(e3); await wait(20);
+      const g3=[...d.querySelectorAll(".lane.sel .grp.amp .tw")].map(t=>t.dataset.nm);
+      ok(g3.join()===["amp",nm,"cab","eq"].join(),"efecto junto al amp: "+g3);
+      $("b-undo").click(); } }
   // subdivisión del delay: selector en el panel del delay
   { const lane=d.querySelector(".lane.sel"); const del=[...lane.querySelectorAll(".tw")].find(t=>/^DELAY/.test(t.title));
     ok(!!del,"hay bloque delay"); del.click(); await wait(20);
