@@ -289,6 +289,11 @@ function blockPanel(r) {
     const row = el("div", { class: "knobs" });
     for (const [tag, val] of params) {
       const label = knobLabel(tag, names), clean = label.replace("?", "");
+      if (nm === "gate" && tag === LV_GATE_DB) {      // el umbral del Noise Gate está en dB (-96..0), no de 0 a 1: antes se pisaba con 0..1 (0 dB = la puerta cerrada = SIN SONIDO)
+        row.append(knob(label, Math.max(0, Math.min(1, (val + 96) / 96)), (v) => (-96 + 96 * v).toFixed(0) + " dB", () => pushUndo([idx]),
+          (v) => { Blk.setParam(S.bundle.recs[idx], n, tag, Math.fround(-96 + 96 * v)); touched(idx); }));
+        continue;
+      }
       row.append(knob(label, val, (v) => unitText(n, h.cat, clean, v), () => pushUndo([idx]),
         (v) => { Blk.setParam(S.bundle.recs[idx], n, tag, v); touched(idx); }));
     }
@@ -536,6 +541,7 @@ function lvPedalVal(sw, ped) {
   let mejor; for (const [s, gr] of LV_POS[nm]) { const x = sw["19:" + s + "/" + gr]; if (x && (!mejor || x.seq > mejor.seq)) mejor = x; }
   return mejor ? mejor.v : undefined;
 }
+const LV_GATE_DB = 0x3f000000;   // umbral del Noise Gate (dB, -96..0)
 const LV_TRIM_ID = 37;   // Tone 1+2 Vol Trim, en dB, pasos de 0.5
 function lvArc(r, a0, a1) {
   const p = (a) => [20 + r * Math.sin(a * Math.PI / 180), 20 - r * Math.cos(a * Math.PI / 180)].map((x) => x.toFixed(2));
@@ -690,7 +696,6 @@ function lvRestaurar() {
 
 // ---- Diagnóstico: recorre TODOS los bloques del tone abierto, mueve cada perilla un poquito, la regresa y reporta -------------------
 // Dice por bloque cuántas perillas se enviaron bien, cuáles rechazó el auxiliar (y por qué) y si la pedalera devolvió un eco por USB.
-const LV_GATE_DB = 0x3f000000;
 async function lvDiagnostico() {
   if (!LV.wr || !S.bundle || LV.diag) return;
   const idx = cur(); if (!vivoCoincide(idx)) return;
@@ -869,10 +874,9 @@ function liveApply(j) {
   else if (avisoMax > LV.avisoSeq) {
     const nuevos = avisos.filter((e) => e.seq > LV.avisoSeq), canal = nuevos.filter((e) => e.clase === 39 && Number.isInteger(e.idx) && e.idx >= 0 && e.idx < 128).pop();
     LV.avisoSeq = avisoMax;
-    // También cuando el canal lo cargué yo desde el editor: el respaldo del editor puede estar desactualizado (p. ej. «Down The Hall» en el editor y «LEAD NERY 1» en la pedalera);
-    // lo que suena es lo de la pedalera, así que el editor lo refleja (queda en el historial: Ctrl+Z lo devuelve) y las ediciones en vivo caen en el tone correcto.
-    if (canal) LV.pedalCh = canal.idx;
-    LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700;
+    const propio = canal && LV.canalPedido && LV.canalPedido.idx === canal.idx && Date.now() - LV.canalPedido.t < 5000;      // lo cargué yo desde el editor: no se pisa lo que tiene el editor
+    if (canal && !propio) LV.pedalCh = canal.idx;
+    if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
   }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
