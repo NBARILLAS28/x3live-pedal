@@ -70,6 +70,7 @@ function touched(...idxs) {
   new Set(idxs.map((i) => i >> 1)).forEach(refreshRow);
   status();
   if (typeof vivoSync === "function" && typeof LV !== "undefined" && LV.wr) vivoSync(idxs);
+  else if (typeof LV !== "undefined" && LV.conn && !LV.wr && typeof lvAvisoApagado === "function") lvAvisoApagado();
 }
 
 // ---- Biblioteca ---------------------------------------------------------------------------------
@@ -568,6 +569,12 @@ function lvBuild() {
 function lvPost(ruta, cuerpo) {
   return fetch(BR.url + ruta, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Xpedal": "1" }, body: JSON.stringify(cuerpo) })
     .then((r) => r.json().catch(() => ({ ok: false, msg: "HTTP " + r.status })));
+}
+// Si la pedalera está conectada pero el envío está apagado, lo que se mueve en el editor NO llega a la pedalera: se avisa en grande y se resalta el botón.
+function lvAvisoApagado() {
+  const b = $("lv-wr"); if (b) { b.classList.add("pide"); setTimeout(() => b.classList.remove("pide"), 4000); }
+  if (Date.now() - (LV.avisoT || 0) < 4000) return; LV.avisoT = Date.now();
+  lvMsg("⚠ El envío está APAGADO: lo que mueves aquí no llega a la pedalera. Pulsa «Enviar a la pedalera».", true);
 }
 function lvMsg(t, mal) { const m = $("lv-wmsg"); if (!m) return; m.textContent = t || ""; m.classList.toggle("bad", !!mal); }
 function lvKey(i) { const [, b, g, t] = LV_KNOBS[i]; return b + "/" + g + "/" + t; }

@@ -161,3 +161,7 @@ summary{cursor:pointer;color:var(--mut);font-size:12px;letter-spacing:1px}
 #live .lv-wrb{display:flex;gap:4px;flex-wrap:wrap}
 #live .lv-wr{max-width:260px}
 body.lv-envia #live{border-color:#f0883e88}
+
+#live .lv-wr button.pide{border-color:#ff5d5d;background:#ff5d5d33;color:#ffd0d0;animation:pide .6s ease-in-out infinite alternate}
+@keyframes pide{to{box-shadow:0 0 0 3px #ff5d5d66}}
+#lv-wmsg.bad{color:#ff8b8b;font-weight:600;font-size:12px}
