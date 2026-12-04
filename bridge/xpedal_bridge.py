@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.0"
+VERSION = "1.9.1"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -82,6 +82,11 @@ def armar_mover(target, de, a):
 
 def armar_leer(idx):
     return b"\x0c\x00\x01\x00" + b"\x02\x00\x0a\x40" + b"\x01\x03\x00\x00" + struct.pack("<I", idx)
+
+
+def armar_cargar_canal(idx):
+    """v1.9.1: clase 0x27 = cargar/seleccionar el canal idx (lo que GearBox manda al hacer doble clic en la letra de un canal; visto en store1.pcapng)."""
+    return b"\x0c\x00\x01\x00" + b"\x02\x00\x0a\x40" + b"\x01\x03\x00\x27" + struct.pack("<I", idx)
 
 
 def armar_consulta(arg):
@@ -438,6 +443,14 @@ class Vivo:
             bien = any(e["seq"] > seq0 and e["k"] == "ack" and e["estado"] == 0 for e in self.eventos)
         return True, "", bien
 
+    def cargar_canal(self, idx):
+        """Selecciona en la pedalera el canal idx (0..127 = 1A..32D) como lo haría GearBox al cargarlo: cambia el tone en edición, no escribe memoria."""
+        if not _entero(idx, 0, 127):
+            return False, "canal fuera de rango"
+        ok, msg = self._enviar(armar_cargar_canal(idx), ("canal", idx))
+        self._anota("canal", idx, None, None, None, None, ok, msg)
+        return ok, msg
+
     def preparar_guardado(self, idx, carpeta, ahora=None):
         """Paso 1 de guardar: lee el canal de DESTINO tal como está en la pedalera y lo respalda en un archivo (4096 bytes: Tone 1 + Tone 2).
         Devuelve (info, mensaje). No escribe nada en la pedalera. El testigo que devuelve vale 3 minutos y un solo guardado."""
@@ -584,7 +597,7 @@ class Vivo:
 
     def estado_escritura(self):
         return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
-                "formatos": ["perilla", "bloque", "dual", "mover", "tone", "guardar"], "lecturas": self.lecturas}
+                "formatos": ["perilla", "bloque", "dual", "mover", "tone", "guardar", "canal"], "lecturas": self.lecturas}
 
     def _registrar(self, ev, crudo=None):
         with self.lock:
@@ -867,9 +880,11 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                 return self._fin(400, "application/json", b'{"ok":false,"msg":"JSON no valido"}', o)
             if ruta == "/escritura":
                 good, msg = estado.vivo.activar_escritura(j.get("on") is True)
-            elif ruta in ("/knob", "/bloque", "/dual"):
+            elif ruta in ("/knob", "/bloque", "/dual", "/canal"):
                 try:
-                    if ruta == "/knob":
+                    if ruta == "/canal":
+                        good, msg = estado.vivo.cargar_canal(j["idx"])
+                    elif ruta == "/knob":
                         good, msg = estado.vivo.enviar_perilla(j["bloque"], j["grupo"], j["tag"], j["valor"], j.get("target", 0))
                     elif ruta == "/bloque":
                         good, msg = estado.vivo.enviar_bloque(j["slot"], j["grupo"], j["valor"], j.get("target", 0))

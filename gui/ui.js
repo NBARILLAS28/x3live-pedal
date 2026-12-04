@@ -91,7 +91,14 @@ function renderList() {
     L.append(el("div", { class: "row" + (ch === S.ch ? " sel" : ""), "data-ch": ch, "data-l": ch % 4, onclick: () => selectCh(ch) }, rowContent(ch)));
   }
 }
-function selectCh(ch) { S.ch = ch; S.tone = 0; S.blk = 0; document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", +r.dataset.ch === ch)); renderEdit(); status(); }
+function selectCh(ch) {
+  const cambia = ch !== S.ch;
+  S.ch = ch; S.tone = 0; S.blk = 0; document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", +r.dataset.ch === ch)); renderEdit(); status();
+  if (cambia && typeof LV !== "undefined" && LV.wr && !LV.rd && S.bundle && !Tone.isEmpty(S.bundle.recs[2 * ch])) lvCanal(ch);          // con el envío activo, elegir un canal aquí también lo carga en la pedalera
+}
+// Elegir un canal en el editor lo selecciona también en la pedalera (el mismo mensaje que manda GearBox al cargar un canal). No escribe memoria: solo cambia el tone en edición.
+// La pedalera pasa a tener lo que está guardado en ella en ese canal; las ediciones siguientes se envían respecto al respaldo abierto (como antes).
+function lvCanal(ch) { LV.shadow[2 * ch] = LV.shadow[2 * ch + 1] = undefined; vivoCola("canal", "/canal", { idx: ch }); }
 
 // ---- Edición ------------------------------------------------------------------------------------
 function live(input, fn) {            // un solo punto de deshacer por gesto (tecleo)
@@ -640,6 +647,7 @@ function vivoBomba() {
     (it.fusion ? lvFusion(it) : Promise.resolve(true)).then((ok) => ok ? lvPost(it.path, it.body) : { ok: false, msg: "No pude leer el estado actual de la pedalera: no mando el cambio de modelo para no pisar lo que cambiaste en ella." }).then((j) => {
       if (j.write && !j.write.activada && LV.wr) { lvModo(false); lvMsg(j.msg || "Se desactivó el envío", true); }
       else if (!j.ok) lvMsg(j.msg || "La pedalera no aceptó el valor", true);
+      else if (it.path === "/canal") lvMsg("Canal " + chLabel(it.body.idx) + " cargado en la pedalera.");
       else if (it.path === "/mover") lvMsg(j.confirmado ? "Orden de la cadena aplicado en la pedalera ✓" : "Orden enviado, pero la pedalera no lo confirmó: compruébalo en su pantalla y con el oído.", !j.confirmado);
       else if (it.path === "/tone") lvMsg(j.confirmado === false ? "La pedalera rechazó el cambio de modelo (acuse con error)" : "Modelo enviado a la pedalera ✓", j.confirmado === false);
     }).catch(() => { lvModo(false); lvMsg("Se perdió la conexión con el auxiliar", true); })

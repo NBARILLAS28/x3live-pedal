@@ -123,6 +123,11 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
     ok(a1.length===2048 && b1.length===2048 && a1.slice(16).equals(recA.slice(16)) && b1.slice(16).equals(recB.slice(16)),"se manda el Tone 1 y el Tone 2 del editor completos");
     ok(!a1.slice(0,16).includes(0) && a1.slice(0,16).toString("latin1").trimEnd()===E("Tone.name(S.bundle.recs[2*S.ch])").trimEnd(),"el nombre va relleno con espacios, como en la pedalera"); }
   ok(/verific/.test($("lv-wmsg").textContent) && !$("lv-wmsg").classList.contains("bad"),"avisa que se guardó y se verificó: "+$("lv-wmsg").textContent);
+  // elegir un canal en el editor lo carga también en la pedalera (con el envío activo)
+  ctl.posts.length=0; const otroCh=(chSv+1)%128; E("selectCh("+otroCh+")"); await wait(150);
+  ok(ctl.posts.filter(p=>p.ruta==="canal").length===1 && ctl.posts.find(p=>p.ruta==="canal").idx===otroCh,"elegir un canal con el envío activo manda «cargar canal»: "+JSON.stringify(ctl.posts));
+  ctl.posts.length=0; E("selectCh("+otroCh+")"); await wait(100); ok(!ctl.posts.some(p=>p.ruta==="canal"),"elegir el mismo canal otra vez no manda nada");
+  E("selectCh("+chSv+")"); await wait(100);
   $("lv-wr").click(); await wait(100); ok($("lv-sv").hidden,"con el envío apagado se oculta el botón de guardar"); $("lv-wr").click(); await wait(100);
   // diagnóstico
   ctl.tones=[n1,n2||n1]; await wait(500); E("S.ch=0;S.tone=0"); ctl.posts.length=0;

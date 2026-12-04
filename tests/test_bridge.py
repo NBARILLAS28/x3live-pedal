@@ -187,7 +187,7 @@ time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2
 
 # ---- v1.8: cadena (0x12), lectura de la escena (0x00 / 0x21), cambio de modelo (0x04); bytes copiados de chain1.pcapng (GearBox, 2026-12-03) ----
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
-ok(B.VERSION == "1.9.0", "versión 1.9.0")
+ok(B.VERSION == "1.9.1", "versión 1.9.1")
 ok(B.armar_mover(0, (3, 5), (4, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 03 00 05 00 04 00 02 00"), "trama 0x12 Mod después -> antes = captura")
 ok(B.armar_mover(0, (4, 2), (3, 5)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 02 00 03 00 05 00"), "trama 0x12 Mod antes -> después = captura")
 ok(B.armar_mover(0, (4, 5), (5, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 05 00 05 00 02 00"), "trama 0x12 Delay después -> antes = captura")
@@ -323,6 +323,16 @@ s, j = post("/guardar", {"idx": 126, "t1": t1b, "t2": t2b, "token": tok, "confir
 ok(s == 200 and j["ok"] and est.vivo.simulados[-1] == b"".join(B.armar_guardar(126, t1g, t2g)), "POST /guardar manda el PUT completo")
 ok(post("/guardar", {"idx": 126, "t1": "!!!", "t2": t2b, "token": tok, "confirmar": "32C"})[0] == 409 and post("/guardar", {"idx": 126})[0] == 409, "POST /guardar con datos malos o incompletos: rechazado")
 ok(post("/guardar/preparar", {"idx": 126}, cabecera=False)[0] == 403 and post("/guardar", {"idx": 126}, origin="https://malo.example")[0] == 403, "guardar: mismo control de origen que escribir")
+post("/escritura", {"on": False})
+
+# v1.9.1: cargar/seleccionar un canal en la pedalera (clase 0x27)
+ok(B.armar_cargar_canal(126) == bytes.fromhex("0c 00 01 00 02 00 0a 40 01 03 00 27 7e 00 00 00"), "trama de cargar canal (0x27) con el índice de canal")
+est.vivo.simulados.clear(); est.vivo.t_envio = 0.0; est.vivo.escritura = False
+ok(post("/canal", {"idx": 5})[0] == 409 and not est.vivo.simulados, "cargar canal con la escritura apagada: no manda nada")
+post("/escritura", {"on": True}); time.sleep(0.01)
+s, j = post("/canal", {"idx": 5}); ok(s == 200 and j["ok"] and est.vivo.simulados[-1] == B.armar_cargar_canal(5), "POST /canal manda la trama 0x27")
+ok(post("/canal", {"idx": 128})[0] == 409 and post("/canal", {"idx": -1})[0] == 409 and post("/canal", {"idx": "a"})[0] == 409 and post("/canal", {})[0] == 409, "cargar canal: fuera de 0..127 o incompleto, rechazado")
+ok(post("/canal", {"idx": 5}, cabecera=False)[0] == 403, "cargar canal: mismo control de origen")
 post("/escritura", {"on": False})
 
 # ---- un solo programa: sirve la interfaz y se cierra solo ----
