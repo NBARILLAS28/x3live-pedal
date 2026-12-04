@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.2"
+VERSION = "1.9.3"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -290,7 +290,10 @@ def decodificar(m):
         a, b, v = struct.unpack_from("<HHI", m, 12)
         return {"k": "switch", "clase": clase, "bloque": a, "grupo": b, "valor": v}
     if clase in (0x23, 0x27):                                # avisos de cambio de tone / banco
-        return {"k": "aviso", "clase": clase, "hex": m[:48].hex()}          # v1.9.2: se guardan los bytes para averiguar qué canal/banco avisa la pedalera
+        ev = {"k": "aviso", "clase": clase, "hex": m[:48].hex()}
+        if clase == 0x27 and len(m) >= 12:                   # v1.9.3: el 0x27 trae el CANAL que la pedalera acaba de seleccionar (0..127 = 1A..32D; medido: 6 = 2C, 4 = 2A)
+            ev["idx"] = struct.unpack_from("<I", m, 8)[0]
+        return ev          # v1.9.2: se guardan los bytes para averiguar qué canal/banco avisa la pedalera
     return {"k": "raw", "clase": clase, "hex": m[:64].hex()}
 
 

@@ -187,7 +187,7 @@ time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2
 
 # ---- v1.8: cadena (0x12), lectura de la escena (0x00 / 0x21), cambio de modelo (0x04); bytes copiados de chain1.pcapng (GearBox, 2026-12-03) ----
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
-ok(B.VERSION == "1.9.2", "versión 1.9.2")
+ok(B.VERSION == "1.9.3", "versión 1.9.3")
 ok(B.armar_mover(0, (3, 5), (4, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 03 00 05 00 04 00 02 00"), "trama 0x12 Mod después -> antes = captura")
 ok(B.armar_mover(0, (4, 2), (3, 5)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 02 00 03 00 05 00"), "trama 0x12 Mod antes -> después = captura")
 ok(B.armar_mover(0, (4, 5), (5, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 05 00 05 00 02 00"), "trama 0x12 Delay después -> antes = captura")
@@ -325,6 +325,8 @@ ok(post("/guardar", {"idx": 126, "t1": "!!!", "t2": t2b, "token": tok, "confirma
 ok(post("/guardar/preparar", {"idx": 126}, cabecera=False)[0] == 403 and post("/guardar", {"idx": 126}, origin="https://malo.example")[0] == 403, "guardar: mismo control de origen que escribir")
 post("/escritura", {"on": False})
 
+ok(B.decodificar(bytes.fromhex("02000a030040002706000000")) == {"k": "aviso", "clase": 39, "hex": "02000a030040002706000000", "idx": 6}, "aviso 0x27: trae el canal seleccionado (6 = 2C)")
+ok(B.decodificar(bytes.fromhex("01000a0300400023"))["k"] == "aviso" and "idx" not in B.decodificar(bytes.fromhex("01000a0300400023")), "aviso 0x23: sin canal")
 # v1.9.1: cargar/seleccionar un canal en la pedalera (clase 0x27)
 ok(B.armar_cargar_canal(126) == bytes.fromhex("0c 00 01 00 02 00 0a 40 01 03 00 27 7e 00 00 00"), "trama de cargar canal (0x27) con el índice de canal")
 est.vivo.simulados.clear(); est.vivo.t_envio = 0.0; est.vivo.escritura = False

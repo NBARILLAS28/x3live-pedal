@@ -659,7 +659,7 @@ function selectCh(ch) {
 }
 // Elegir un canal en el editor lo selecciona también en la pedalera (el mismo mensaje que manda GearBox al cargar un canal). No escribe memoria: solo cambia el tone en edición.
 // La pedalera pasa a tener lo que está guardado en ella en ese canal; las ediciones siguientes se envían respecto al respaldo abierto (como antes).
-function lvCanal(ch) { LV.shadow[2 * ch] = LV.shadow[2 * ch + 1] = undefined; vivoCola("canal", "/canal", { idx: ch }); }
+function lvCanal(ch) { LV.canalPedido = { idx: ch, t: Date.now() }; LV.shadow[2 * ch] = LV.shadow[2 * ch + 1] = undefined; vivoCola("canal", "/canal", { idx: ch }); }
 
 // ---- Edición ------------------------------------------------------------------------------------
 function live(input, fn) {            // un solo punto de deshacer por gesto (tecleo)
@@ -1346,7 +1346,9 @@ async function escenaLeer(auto) {
     if (!S.bundle) { if (!auto) lvMsg("Abre primero un .x3m (o carga el respaldo de la pedalera)", true); return false; }
     const mismo = (c) => Tone.name(S.bundle.recs[2 * c]).trim() === nom[0], dosOk = (c) => Tone.name(S.bundle.recs[2 * c + 1]).trim() === nom[1];
     const todos = [...Array(128).keys()];
-    let ch = [S.ch, ...todos].find((c) => mismo(c) && dosOk(c));
+    let ch;
+    if (Number.isInteger(LV.pedalCh) && LV.pedalCh >= 0 && LV.pedalCh < 128) ch = LV.pedalCh;       // la pedalera dijo qué canal seleccionó (aviso 0x27): ese es
+    if (ch === undefined) ch = [S.ch, ...todos].find((c) => mismo(c) && dosOk(c));
     if (ch === undefined) ch = [S.ch, ...todos].find(mismo);
     let donde = "";
     if (ch === undefined) {
@@ -1358,7 +1360,7 @@ async function escenaLeer(auto) {
     if (!igual) { pushUndo(idxs); idxs.forEach((i, k) => S.bundle.recs[i].set(t[k])); }
     idxs.forEach((i) => { recalc(i); LV.shadow[i] = vivoSnap(S.bundle.recs[i]); });          // lo que viene de la pedalera no se le devuelve
     LV.names = nom.filter(Boolean);
-    refreshRow(ch); selectCh(ch); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
+    LV.pedalCh = null; refreshRow(ch); selectCh(ch); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
     const m = "Escena leída de la pedalera: «" + nom[0] + "»" + (j.sel === 1 && nom[1] ? " (Tone 2 seleccionado)" : "") + donde + ".";
     lvMsg(m); if (!auto) note(m);
     return true;
@@ -1407,8 +1409,15 @@ function liveApply(j) {
     }
   });
   // la pedalera avisa (clases 0x23 / 0x27) cuando se cambia de canal o de banco con sus botones: se vuelve a leer su escena y el editor la sigue
-  const avisoMax = (j.eventos || []).filter((e) => e.k === "aviso").reduce((m, e) => Math.max(m, e.seq), -1);
-  if (LV.avisoSeq === undefined) LV.avisoSeq = avisoMax; else if (avisoMax > LV.avisoSeq) { LV.avisoSeq = avisoMax; LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
+  const avisos = (j.eventos || []).filter((e) => e.k === "aviso"), avisoMax = avisos.reduce((m, e) => Math.max(m, e.seq), -1);
+  if (LV.avisoSeq === undefined) LV.avisoSeq = avisoMax;
+  else if (avisoMax > LV.avisoSeq) {
+    const nuevos = avisos.filter((e) => e.seq > LV.avisoSeq), canal = nuevos.filter((e) => e.clase === 39 && Number.isInteger(e.idx) && e.idx >= 0 && e.idx < 128).pop();
+    LV.avisoSeq = avisoMax;
+    const propio = canal && LV.canalPedido && LV.canalPedido.idx === canal.idx && Date.now() - LV.canalPedido.t < 5000;      // lo cargué yo desde el editor: no se pisa lo que tiene el editor
+    if (canal && !propio) LV.pedalCh = canal.idx;
+    if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
+  }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = x.valor;
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
   LV_PEDALS.forEach(([, c, b, g], i) => {
