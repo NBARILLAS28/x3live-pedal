@@ -533,13 +533,27 @@ function lvEscritura(on) {
   }).catch(() => { lvModo(false); lvMsg("No hay conexión con el auxiliar", true); });
 }
 // Cola de envío: un mensaje a la vez, ~40/s, y si una perilla se mueve mucho solo se manda su último valor.
-function vivoCola(key, path, body) { LV.q.delete(key); LV.q.set(key, { path, body }); vivoBomba(); }
+function vivoCola(key, path, body, fusion) { LV.q.delete(key); LV.q.set(key, { path, body, fusion }); vivoBomba(); }
+// Cambio de MODELO: la pedalera recibe el tone completo, así que se parte del estado ACTUAL de la pedalera (perillas, Vol Trim, encendidos que se movieron en ella)
+// y solo se cambia el modelo de los bloques que lo cambiaron en el editor (las perillas con el mismo tag conservan el valor que tiene la pedalera). Sin esto se pisaban con los valores viejos del editor (visto en la prueba real).
+async function lvFusion(it) {
+  const f = it.fusion, j = await lvPost("/escena", {});
+  if (!j.ok || !j.t1 || !j.t2) return false;
+  const R = unb64(f.t ? j.t2 : j.t1);
+  if (R.length !== REC || Tone.name(R).trim() !== f.nombre) return false;
+  for (const n of f.bloques) {                    // del bloque nuevo: modelo y encendido del editor; las perillas que ya tenía la pedalera conservan su valor de la pedalera
+    const h = Blk.head(f.rec, n), viejas = new Map(Blk.params(R, n));
+    Blk.setIdCat(R, n, h.cat, h.id); Blk.setOn(R, n, h.on);
+    Blk.setParams(R, n, Blk.params(f.rec, n).map(([t, v]) => [t, viejas.has(t) ? viejas.get(t) : v]));
+  }
+  it.body.rec = b64(R); return true;
+}
 function vivoBomba() {
   if (LV.qBusy || !LV.q.size) return;
   const [key, it] = LV.q.entries().next().value; LV.q.delete(key); LV.qBusy = true;
   setTimeout(() => {
     LV.sendT = Date.now();
-    lvPost(it.path, it.body).then((j) => {
+    (it.fusion ? lvFusion(it) : Promise.resolve(true)).then((ok) => ok ? lvPost(it.path, it.body) : { ok: false, msg: "No pude leer el estado actual de la pedalera: no mando el cambio de modelo para no pisar lo que cambiaste en ella." }).then((j) => {
       if (j.write && !j.write.activada && LV.wr) { lvModo(false); lvMsg(j.msg || "Se desactivó el envío", true); }
       else if (!j.ok) lvMsg(j.msg || "La pedalera no aceptó el valor", true);
       else if (it.path === "/mover") lvMsg(j.confirmado ? "Orden de la cadena aplicado en la pedalera ✓" : "Orden enviado, pero la pedalera no lo confirmó: compruébalo en su pantalla y con el oído.", !j.confirmado);
@@ -639,11 +653,11 @@ function vivoSync(idxs) {
   if (!LV.wr || !S.bundle || !S.orig) return;
   for (const idx of new Set(idxs)) {
     if (!vivoCoincide(idx)) continue;
-    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false, modelo = false;
+    const now = vivoSnap(S.bundle.recs[idx]), base = LV.shadow[idx] || vivoSnap(S.orig[idx]), t = idx & 1; let sinEnviar = false, modelo = false; const cambiados = [];
     now.bl.forEach((b, n) => {
       const a = base.bl[n], nm = DATA.blocks[n];
       if (a.h.id !== b.h.id || a.h.cat !== b.h.cat) {          // cambio de MODELO: GearBox enciende/apaga el bloque y vuelve a cargar el tone completo (más abajo)
-        modelo = true; vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
+        modelo = true; cambiados.push(n); vivoCola("b" + t + ":" + b.h.slot + "/" + b.h.group, "/bloque", { slot: b.h.slot, grupo: b.h.group, valor: b.h.on ? 1 : 0, target: t }); return;
       }
       if (a.h.slot !== b.h.slot || a.h.group !== b.h.group) {
         if (lvMovible(nm, [a.h.slot, a.h.group], [b.h.slot, b.h.group])) vivoCola("m" + t + ":" + nm, "/mover", { target: t, de: [a.h.slot, a.h.group], a: [b.h.slot, b.h.group] });
@@ -653,7 +667,7 @@ function vivoSync(idxs) {
       for (const [tag, v] of b.p) if (a.p.get(tag) !== v) vivoCola("e" + t + ":" + b.h.slot + "/" + b.h.group + "/" + tag, "/knob", { bloque: b.h.slot, grupo: b.h.group, tag, valor: v, target: t });
     });
     if ((idx & 1) && now.dual !== base.dual) vivoCola("dual", "/dual", { on: now.dual });
-    if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: b64(S.bundle.recs[idx]) });   // el registro completo (ya trae perillas, encendidos y orden de este tone)
+    if (modelo) vivoCola("T" + t, "/tone", { n: t, rec: "" }, { t, bloques: cambiados, rec: S.bundle.recs[idx].slice(), nombre: Tone.name(S.bundle.recs[idx]).trim() });   // el registro se arma al enviar, desde el estado actual de la pedalera
     LV.shadow[idx] = now;
     if (sinEnviar) lvMsg("Ese orden de la cadena a la medida no tiene mensaje conocido: la pedalera conserva el orden anterior hasta que recargues el tone. Antes/Después del amp sí se envía.", true);
   }

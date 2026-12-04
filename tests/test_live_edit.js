@@ -55,11 +55,19 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
     ctl.posts.length=0; E("pushUndo([1]);Tone.setDual(S.bundle.recs[1],!Tone.dual(S.bundle.recs[1]));touched(1)"); await wait(100);
     ok(ctl.posts.some(p=>p.ruta==="dual"),"Dual Tone se manda: "+JSON.stringify(ctl.posts)); }
   // cambio de modelo: se manda el tone completo (como GearBox) y el encendido del bloque
-  ctl.posts.length=0; ctl.tones=[n1]; await wait(500);
+  ctl.posts.length=0; ctl.tones=[n1]; await wait(1800);          // deja pasar la lectura automática de la escena (aún sin escena que leer)
   const cat=h.cat, otro=E("modelOptions(0).find(o=>o.id!==Blk.head(S.bundle.recs[0],0).id||o.cat!==Blk.head(S.bundle.recs[0],0).cat)");
-  E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro.cat+","+otro.id+");touched(0)"); await wait(200);
+  const preRec=Buffer.from(E("Array.from(S.bundle.recs[0])")), preRec2=Buffer.from(E("Array.from(S.bundle.recs[1])")); const pedTmp=Buffer.from(preRec); pedTmp.writeFloatLE(4.5,96);
+  ctl.escena={t1:pedTmp.toString("base64"),t2:preRec2.toString("base64"),sel:0,idx:4294967295,seq:1}; const lecAntes=ctl.lecturas;
+  E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro.cat+","+otro.id+");touched(0)"); await wait(300);
   const tn=ctl.posts.filter(p=>p.ruta==="tone");
-  ok(tn.length===1 && tn[0].n===0 && Buffer.from(tn[0].rec,"base64").equals(Buffer.from(E("Array.from(S.bundle.recs[0])"))),"cambio de modelo: manda el registro completo del Tone 1");
+  // la pedalera tenía valores movidos por el usuario que el editor no conoce: Vol Trim (bytes 96-99, fuera de los bloques) y el Volume del amp (perilla 0x3F100005 del bloque 0)
+  const prm=E("JSON.stringify(Blk.params(S.bundle.recs[0],0))"); // ya con el modelo nuevo
+  ok(tn.length===1 && tn[0].n===0,"cambio de modelo: manda el tone completo del Tone 1");
+  const enviado=Buffer.from(tn[0].rec,"base64");
+  ok(enviado.length===2048 && enviado.readFloatLE(96)===4.5,"el tone enviado conserva el Vol Trim que tenía la pedalera (+4.5), no el del editor");
+  ok(E("Blk.head(Uint8Array.from("+JSON.stringify(Array.from(enviado))+"),0).id")===otro.id && E("Blk.head(Uint8Array.from("+JSON.stringify(Array.from(enviado))+"),0).cat")===otro.cat,"y lleva el modelo nuevo del amp");
+  ok(ctl.lecturas>lecAntes,"antes del tone lee el estado actual de la pedalera");
   ok(ctl.posts.filter(p=>p.ruta==="bloque").length===1 && ctl.posts[0].ruta==="bloque" && ctl.posts[ctl.posts.length-1].ruta==="tone","antes del tone manda el encendido del bloque (orden de GearBox): "+ctl.posts.map(p=>p.ruta));
   ok(/Modelo enviado/.test($("lv-wmsg").textContent),"avisa que el modelo se envió: "+$("lv-wmsg").textContent);
   ctl.posts.length=0; E("pushUndo([0]);Blk.setParam(S.bundle.recs[0],0,"+drive+",0.77);touched(0)"); await wait(100);
@@ -91,6 +99,12 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   const ultimo={}; kn.forEach(p=>{ultimo[p.bloque+"/"+p.grupo+"/"+p.tag]=p.valor;});
   ok(Object.keys(ultimo).length>0 && ctl.posts.filter(p=>p.ruta==="bloque").length>0,"también prueba los interruptores de bloque");
   ok(E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))")===antes,"el diagnóstico no cambia el tone del editor");
+  // si no se puede leer el estado de la pedalera, no se manda el tone (no se pisa nada con datos viejos)
+  const escGuard=ctl.escena; ctl.escena=null; ctl.posts.length=0;
+  const otro2=E("modelOptions(0).find(o=>o.id!==Blk.head(S.bundle.recs[0],0).id||o.cat!==Blk.head(S.bundle.recs[0],0).cat)");
+  E("pushUndo([0]);changeModel(S.bundle.recs[0],0,"+otro2.cat+","+otro2.id+");touched(0)"); await wait(300);
+  ok(!ctl.posts.some(p=>p.ruta==="tone") && /No pude leer el estado actual/.test($("lv-wmsg").textContent),"sin lectura de la pedalera no manda el cambio de modelo: "+$("lv-wmsg").textContent);
+  ctl.escena=escGuard;
   d.querySelector("#dlg .box button").click();
   // apagar: no manda
   $("lv-wr").click(); await wait(100); ctl.posts.length=0; edit("Blk.setOn(S.bundle.recs[0],7,"+on7+")"); await wait(100);
