@@ -62,7 +62,7 @@ import struct
 def hdr(clase, n=0): return struct.pack("<H", n) + bytes([0x0A, 0x03, 0x00, 0x40, 0x00, clase])
 def msg_knob(b, g, tag, v): return hdr(0x15, 6) + struct.pack("<I", 0) + struct.pack("<HH", b, g) + struct.pack("<I", 1) + struct.pack("<I", tag) + struct.pack("<f", v)
 def msg_param(pid, v): return hdr(0x16, 5) + struct.pack("<II", 0, 1) + struct.pack("<I", pid) + struct.pack("<f", v)
-def msg_tone(nombre): return hdr(0x01, 1) + nombre.ljust(24).encode() + bytes(540 - 32)
+def msg_tone(nombre): return hdr(0x01, 134) + nombre.ljust(24).encode() + bytes(540 - 32)
 def trozos(m, n=60):                      # un mensaje partido en transferencias [len][tipo]+cuerpo (1 = inicio, 4 = continuación)
     return [struct.pack("<HH", len(m[i:i + n]), 1 if i == 0 else 4) + m[i:i + n] for i in range(0, len(m), n)]
 e = B.decodificar(msg_knob(0, 3, 0x3F100003, 0.61))
@@ -79,6 +79,20 @@ ok({(x["clase"], x["bloque"], x["grupo"]): x["valor"] for x in vs.instantanea(0)
 flujo = trozos(msg_tone("Analog Square")) + trozos(msg_knob(0, 3, 0x3F100000, 1.0)) + trozos(msg_param(37, -7.0))
 ms = B.reensamblar(flujo)
 ok(len(ms) == 3 and len(ms[0]) == 540 and len(ms[1]) == 28 and len(ms[2]) == 24, "reensambla mensajes partidos: " + str([len(m) for m in ms]))
+# v1.8: la escena (4104 bytes) llega en fragmentos de <=60 datos; las lecturas pueden traer varios fragmentos juntos o cortar uno por la mitad
+escena = hdr(0x01, 1025) + bytes((i * 7) & 0xFF for i in range(4104 - 8))
+ok(len(escena) == 4104, "fixture de escena = 4104 bytes")
+fr = b"".join(trozos(escena, 60)) + b"".join(trozos(msg_knob(0, 3, 0x3F100003, 0.5)))
+for tam in (64, 100, 512, 37, 7, 1):                                # distintos tamaños de lectura, incluso partiendo cabeceras
+    ens = B.Ensamblador(); got = []
+    for k in range(0, len(fr), tam):
+        got += ens.push(fr[k:k + tam], 0.0)
+    got += ens.vaciar(0.0, 5.0)
+    ok(len(got) == 2 and got[0] == escena and len(got[1]) == 28, f"escena de 4104 bytes completa con lecturas de {tam}: {[len(g) for g in got]}")
+ens = B.Ensamblador(); fr1 = b"".join(trozos(escena, 60))
+ens.push(fr1[:1000], 0.0)
+ok(ens.vaciar(0.05, 0.1) == [], "mensaje incompleto: no se parte a los 50 ms")
+ok(len(ens.vaciar(0.0, 1.0)) == 1, "mensaje incompleto: se entrega tras 0.3 s de silencio")
 v = B.Vivo()
 v.alimentar(trozos(msg_tone("Clean Chorus")) + trozos(msg_param(37, -4.5)))
 for i in range(2000):                      # ráfaga de perillas: NO debe borrar el tone ni el Vol Trim (bug de v1.1)

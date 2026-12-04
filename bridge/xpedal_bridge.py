@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, shutil, stru
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.8"
+VERSION = "1.8.1"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -183,32 +183,50 @@ def detect_devices():
 
 # ---- Lectura en vivo (WinUSB) -------------------------------------------------------------------
 class Ensamblador:
-    """Transferencias del EP 0x81 -> mensajes completos.
-    Cada transferencia: [longitud u16][tipo u16] + cuerpo. Tipo 1 = inicio de mensaje, 4 = continuación.
-    Un mensaje termina cuando llega el inicio del siguiente o tras un breve silencio (vaciar)."""
+    """Bytes del EP 0x81 -> mensajes completos. v1.8: se leen como un FLUJO de fragmentos, no "uno por lectura".
+    Fragmento: [largo u8][b1][tipo][b3] + datos (tipo 1 = inicio de mensaje, otro = continuación). Una lectura USB puede traer varios fragmentos
+    o cortar uno por la mitad (con lecturas de 512 bytes la v1.7 se quedaba solo con el primero y la escena de 4104 bytes llegaba en ~550).
+    El cuerpo trae su propio tamaño: n u16 (palabras) -> total = 4n + 4 bytes; con eso el mensaje se entrega en cuanto está completo.
+    Si falta algo, espera 0.3 s antes de darlo por terminado (antes 30 ms)."""
     def __init__(self):
-        self.cur, self.t = None, 0.0
+        self.buf, self.cur, self.t = bytearray(), None, 0.0
+
+    @staticmethod
+    def _esperado(cur):
+        return 4 * struct.unpack_from("<H", cur, 0)[0] + 4 if len(cur) >= 2 else None
 
     def push(self, d, ahora=None):
         out = []
-        if len(d) < 4:
-            return out
-        ln, ty = struct.unpack_from("<HH", d, 0)
-        cuerpo = bytes(d[4:4 + ln])
         self.t = time.time() if ahora is None else ahora
-        if ty == 1:
+        self.buf += d
+        while len(self.buf) >= 4:
+            ln, ty = self.buf[0], self.buf[2]
+            if len(self.buf) < 4 + ln:
+                break                                           # el fragmento sigue en la próxima lectura
+            cuerpo = bytes(self.buf[4:4 + ln])
+            del self.buf[:4 + ln]
+            if ty == 1:
+                if self.cur is not None:
+                    out.append(bytes(self.cur))
+                self.cur = bytearray(cuerpo)
+            elif self.cur is not None:
+                self.cur += cuerpo
             if self.cur is not None:
-                out.append(bytes(self.cur))
-            self.cur = bytearray(cuerpo)
-        elif self.cur is not None:
-            self.cur += cuerpo
+                esp = self._esperado(self.cur)
+                if esp is not None and len(self.cur) >= esp:
+                    out.append(bytes(self.cur))
+                    self.cur = None
         return out
 
     def vaciar(self, silencio=0.03, ahora=None):
         ahora = time.time() if ahora is None else ahora
-        if self.cur is not None and ahora - self.t >= silencio:
-            m, self.cur = bytes(self.cur), None
-            return [m]
+        if self.cur is not None:
+            esp = self._esperado(self.cur)
+            if esp is not None and len(self.cur) < esp:
+                silencio = max(silencio, 0.3)                   # el mensaje avisa que le falta: esperar más antes de partirlo
+            if ahora - self.t >= silencio:
+                m, self.cur = bytes(self.cur), None
+                return [m]
         return []
 
 
@@ -540,7 +558,7 @@ class Vivo:
                 ens = Ensamblador()
                 while not self.parar.is_set():
                     try:
-                        d = bytes(dev.read(EP_CTRL_IN, 512, timeout=30))
+                        d = bytes(dev.read(EP_CTRL_IN, 64, timeout=30))     # paquete de 64 bytes (v1.8: ya no 512; el flujo lo arma el Ensamblador)
                         for m in ens.push(d):
                             self._registrar(decodificar(m), m)
                     except Exception as e:
