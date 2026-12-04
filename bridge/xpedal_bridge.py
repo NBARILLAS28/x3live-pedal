@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.3"
+VERSION = "1.9.4"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -306,6 +306,7 @@ class Vivo:
         self.perillas = {}                                    # (bloque, grupo, tag) -> valor
         self.otros = collections.deque(maxlen=1000)           # v1.2: eventos que NO son perilla (no se pierden entre ráfagas)
         self.clases = {}                                      # v1.2: contador por tipo/clase visto
+        self.sw_seq = {}                                      # v1.9.4: (clase, bloque, grupo) -> seq del último cambio (para saber cuál posición es la vigente)
         self.switches = {}                                    # v1.3: (clase, bloque, grupo) -> 0/1 (último estado de cada interruptor)
         self.params = {}                                      # id -> valor
         self.tones = collections.deque(maxlen=8)
@@ -640,6 +641,7 @@ class Vivo:
                 self.perillas[(ev["bloque"], ev["grupo"], ev["tag"])] = ev["valor"]
             elif ev["k"] == "switch":
                 self.switches[(ev["clase"], ev["bloque"], ev["grupo"])] = ev["valor"]
+                self.sw_seq[(ev["clase"], ev["bloque"], ev["grupo"])] = self.seq
             elif ev["k"] == "param":
                 self.params[ev["id"]] = ev["valor"]
             elif ev["k"] == "tone":
@@ -720,7 +722,7 @@ class Vivo:
             return {"vivo": self.disponible, "conectado": self.conectado, "error": self.error, "seq": self.seq,
                     "eventos": ev, "perillas": knobs, "params": dict(self.params), "tones": list(self.tones),
                     "clases": dict(self.clases),
-                    "switches": [{"clase": c, "bloque": b, "grupo": g, "valor": v} for (c, b, g), v in self.switches.items()]}
+                    "switches": [{"clase": c, "bloque": b, "grupo": g, "valor": v, "seq": self.sw_seq.get((c, b, g), 0)} for (c, b, g), v in self.switches.items()]}
 
 # ---- Respaldo .x3m más reciente -----------------------------------------------------------------
 def carpeta_por_defecto():

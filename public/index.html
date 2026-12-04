@@ -1086,8 +1086,16 @@ const LV_ESC = 6;   // perillas de la franja que se pueden mover (Drive…Verb; 
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
   ["Pres", 0, 3, 0x3f100004], ["Verb", 5, 5, 0x3f010002], ["Tone Vol", 0, 3, 0x3f100005]];
-const LV_PEDALS = [  // [etiqueta, clase, bloque, grupo]  (en el orden de los 5 pedales de arriba; medidos 2026-12-01, por confirmar)
-  ["Tone 2", 32, 3, 0], ["Stomp", 19, 3, 2], ["Mod", 19, 3, 5], ["Delay", 19, 4, 5], ["Comp", 19, 0, 5]];
+// Cada pedal de arriba puede estar ANTES o DESPUÉS del amp: el aviso de la pedalera trae su posición real (clase 19, slot, grupo), así que se prueban las dos
+// y vale la que cambió más recientemente. Tone 2 viene como clase 32.
+const LV_POS = { stomp: [[3, 2], [2, 5]], mod: [[4, 2], [3, 5]], delay: [[5, 2], [4, 5]], comp: [[0, 5], [0, 2]], reverb: [[6, 2], [5, 5]] };
+const LV_PEDALS = [  // [etiqueta, nombre del bloque o null, clase, slot, grupo]
+  ["Tone 2", null, 32, 3, 0], ["Stomp", "stomp", 19, 3, 2], ["Mod", "mod", 19, 4, 2], ["Delay", "delay", 19, 5, 2], ["Comp", "comp", 19, 0, 5]];
+function lvPedalVal(sw, ped) {
+  const [, nm, c, b, g] = ped; if (!nm) return sw[c + ":" + b + "/" + g] ? sw[c + ":" + b + "/" + g].v : undefined;
+  let mejor; for (const [s, gr] of LV_POS[nm]) { const x = sw["19:" + s + "/" + gr]; if (x && (!mejor || x.seq > mejor.seq)) mejor = x; }
+  return mejor ? mejor.v : undefined;
+}
 const LV_TRIM_ID = 37;   // Tone 1+2 Vol Trim, en dB, pasos de 0.5
 function lvArc(r, a0, a1) {
   const p = (a) => [20 + r * Math.sin(a * Math.PI / 180), 20 - r * Math.cos(a * Math.PI / 180)].map((x) => x.toFixed(2));
@@ -1381,14 +1389,14 @@ function lvDial(i, v) {
 }
 // Pinta en la cadena de abajo el estado real de los pedales Stomp/Mod/Delay/Comp: encendido = brilla, apagado = atenuado.
 // Solo cambia la vista: NO modifica el tone abierto ni el archivo. Se aplica a los tones cuyo nombre coincide con el que está sonando.
-const LV_CHAIN = { stomp: [19, 3, 2], mod: [19, 3, 5], delay: [19, 4, 5], comp: [19, 0, 5] };
+
 function lvChain() {
   const vivo = LV.seq >= 0 && !$("live").hidden;
   document.querySelectorAll("#edit .lane").forEach((lane) => {
     const aplica = vivo && LV.tone && lane.dataset.tname === LV.tone;
     lane.classList.toggle("lv", !!aplica);
     lane.querySelectorAll(".tw").forEach((w) => {
-      const k = LV_CHAIN[w.dataset.nm], v = aplica && k ? LV.sw[k[0] + ":" + k[1] + "/" + k[2]] : undefined;
+      const v = aplica && LV_POS[w.dataset.nm] ? lvPedalVal(LV.sw, [null, w.dataset.nm]) : undefined;
       w.classList.toggle("lvon", v === 1); w.classList.toggle("lvoff", v === 0);
     });
   });
@@ -1418,10 +1426,10 @@ function liveApply(j) {
     if (canal && !propio) LV.pedalCh = canal.idx;
     if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
   }
-  const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = x.valor;
+  const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
-  LV_PEDALS.forEach(([, c, b, g], i) => {
-    const v = sw[c + ":" + b + "/" + g], el = $("lp" + i); if (!el) return;
+  LV_PEDALS.forEach((ped, i) => {
+    const v = lvPedalVal(sw, ped), el = $("lp" + i); if (!el) return;
     el.classList.toggle("un", v === undefined); el.classList.toggle("on", v === 1);
   });
   const tr = (j.params || {})[LV_TRIM_ID];
