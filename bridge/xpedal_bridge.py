@@ -11,11 +11,11 @@ El .x3m sigue siendo una COPIA guardada; lo en vivo son los cambios que ocurren 
 Requiere Python 3.8+; la lectura en vivo necesita además:  python -m pip install --user pyusb libusb-package
 Uso:  python xpedal_bridge.py   (Ctrl+C para cerrar)
 """
-import argparse, base64, collections, glob, json, os, platform, re, shutil, struct, subprocess, sys, threading, time, webbrowser
+import argparse, base64, collections, glob, json, os, platform, re, secrets, shutil, struct, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.8.1"
+VERSION = "1.9.0"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -101,6 +101,23 @@ def armar_tone(n, registro):
     """Lista de tramas que cargan `registro` (2048 bytes) como Tone n+1 en edición."""
     cuerpo = b"\x02\x02\x0a\x40" + b"\x01\x03\x00\x04" + struct.pack("<I", n) + bytes(registro)
     return fragmentar(cuerpo)
+
+
+# v1.9: GUARDAR un canal (PUT de GearBox, capturado en store1.pcapng): UN mensaje clase 0x02 = índice de canal + Tone 1 + Tone 2 completos (4108 bytes),
+#   en fragmentos de 252; la pedalera contesta IN 0x03 con estado 0. Esto SÍ escribe en la memoria permanente de la pedalera: solo con respaldo previo del
+#   canal, confirmación con el nombre del canal y el testigo de «preparar» (ver Vivo.preparar_guardado / Vivo.guardar).
+def etiqueta_canal(idx):
+    """0..127 -> '1A'..'32D'."""
+    return "%d%s" % (idx // 4 + 1, "ABCD"[idx % 4])
+
+
+def armar_guardar(idx, r1, r2):
+    cuerpo = struct.pack("<H", 1026) + b"\x0a\x40" + b"\x01\x03\x00\x02" + struct.pack("<I", idx) + bytes(r1) + bytes(r2)
+    return fragmentar(cuerpo)
+
+
+def nombre_registro(reg):
+    return bytes(reg[:16]).split(b"\0")[0].decode("ascii", "replace").rstrip()
 
 
 def _entero(x, lo, hi):
@@ -303,6 +320,7 @@ class Vivo:
         self.escena_seq = 0
         self.tone_sel = None                                  # v1.8: tone seleccionado en la pedalera (0 = Tone 1, 1 = Tone 2), si lo ha dicho
         self.rlock = threading.Lock()                         # una lectura/consulta a la vez
+        self.pend_guardar = None                              # v1.9: {"idx", "token", "t"} del último «preparar» (un solo uso)
         self.lecturas = 0
 
     def activar_escritura(self, on):
@@ -420,6 +438,67 @@ class Vivo:
             bien = any(e["seq"] > seq0 and e["k"] == "ack" and e["estado"] == 0 for e in self.eventos)
         return True, "", bien
 
+    def preparar_guardado(self, idx, carpeta, ahora=None):
+        """Paso 1 de guardar: lee el canal de DESTINO tal como está en la pedalera y lo respalda en un archivo (4096 bytes: Tone 1 + Tone 2).
+        Devuelve (info, mensaje). No escribe nada en la pedalera. El testigo que devuelve vale 3 minutos y un solo guardado."""
+        if not _entero(idx, 0, 127):
+            return None, "canal fuera de rango"
+        esc, msg = self.leer(idx)
+        if esc is None:
+            return None, "no pude leer el canal de destino, así que no guardo nada (" + msg + ")"
+        t1, t2 = bytes(esc["t1"]), bytes(esc["t2"])
+        if len(t1) != 2048 or len(t2) != 2048:
+            return None, "la lectura del canal llegó incompleta"
+        et, ahora = etiqueta_canal(idx), time.time() if ahora is None else ahora
+        try:
+            carp = os.path.join(carpeta, "respaldos-canal")
+            os.makedirs(carp, exist_ok=True)
+            ruta = os.path.join(carp, "respaldo-canal-%s-%s.bin" % (et, time.strftime("%Y%m%d-%H%M%S", time.localtime(ahora))))
+            with open(ruta, "wb") as f:
+                f.write(t1 + t2)
+            if os.path.getsize(ruta) != 4096:
+                raise OSError("tamaño distinto de 4096")
+        except OSError as e:
+            return None, "no pude guardar el respaldo del canal %s, así que no guardo nada (%s)" % (et, e)
+        tok = secrets.token_hex(8)
+        self.pend_guardar = {"idx": idx, "token": tok, "t": ahora}
+        return {"token": tok, "etiqueta": et, "tone1": nombre_registro(t1), "tone2": nombre_registro(t2), "respaldo": ruta}, ""
+
+    def guardar(self, idx, r1, r2, token, confirmar, ahora=None, espera=3.0):
+        """Paso 2: escribe el canal idx (Tone 1 + Tone 2) en la memoria de la pedalera. Devuelve (ok, mensaje, extra).
+        Exige: escritura activada, testigo de «preparar» del MISMO canal (un solo uso, 3 min) y la etiqueta del canal escrita igual («32C»)."""
+        ahora = time.time() if ahora is None else ahora
+        if not self.escritura:
+            return False, "la escritura está apagada", {}
+        pend, self.pend_guardar = self.pend_guardar, None             # un solo uso, pase lo que pase
+        if not (_entero(idx, 0, 127) and pend and pend["idx"] == idx and secrets.compare_digest(str(token), pend["token"]) and ahora - pend["t"] <= 180):
+            return False, "falta el respaldo previo de ese canal (o pasaron más de 3 minutos): vuelve a pedir guardar", {}
+        if confirmar != etiqueta_canal(idx):
+            return False, "la confirmación no coincide con el canal %s" % etiqueta_canal(idx), {}
+        for r in (r1, r2):
+            if not (isinstance(r, (bytes, bytearray)) and len(r) == 2048):
+                return False, "tone no válido", {}
+        nombre = bytes(r1[:24])
+        if not any(r1) or not all(c == 0 or 32 <= c < 127 for c in nombre) or not nombre.split(b"\0")[0].strip():
+            return False, "el Tone 1 no parece un tone", {}
+        seq0 = self._seq_ev()
+        ok, msg = self._enviar(armar_guardar(idx, r1, r2), ("guardar", idx))
+        self._anota("guardar", idx, None, None, None, None, ok, msg)
+        if not ok:
+            return False, msg, {}
+        if self.falso:
+            return True, "", {"confirmado": None, "verificado": None}
+        vio = self._espera(lambda: self._evento_desde(seq0, lambda e: e["k"] == "ack"), espera)
+        with self.lock:
+            acks = [e["estado"] for e in self.eventos if e["seq"] > seq0 and e["k"] == "ack"]
+        if not vio or not acks:
+            return False, "la pedalera no confirmó el guardado: revisa el canal %s antes de repetir" % etiqueta_canal(idx), {"confirmado": False}
+        if acks[0] != 0:
+            return False, "la pedalera rechazó el guardado (estado %d)" % acks[0], {"confirmado": False}
+        esc, _ = self.leer(idx)
+        verif = bool(esc) and bytes(esc["t1"]) == bytes(r1) and bytes(esc["t2"]) == bytes(r2)
+        return True, "", {"confirmado": True, "verificado": verif}
+
     def leer(self, idx=LEER_EDICION, espera=2.0):
         """Lee de la pedalera el tone en edición (idx 0xFFFFFFFF) o el canal idx (0..127). Devuelve (escena, mensaje); escena = dict con t1, t2 (bytes), sel."""
         if not (idx == LEER_EDICION or _entero(idx, 0, 127)):
@@ -505,7 +584,7 @@ class Vivo:
 
     def estado_escritura(self):
         return {"activada": self.escritura, "enviados": self.enviados, "error": self.err_escritura,
-                "formatos": ["perilla", "bloque", "dual", "mover", "tone"], "lecturas": self.lecturas}
+                "formatos": ["perilla", "bloque", "dual", "mover", "tone", "guardar"], "lecturas": self.lecturas}
 
     def _registrar(self, ev, crudo=None):
         with self.lock:
@@ -779,7 +858,7 @@ def crear_servidor(estado, puerto, origenes_extra=()):
             ruta = self.path.split("?")[0]
             try:
                 n = int(self.headers.get("Content-Length", "0"))
-                if not 0 < n <= (4096 if ruta == "/tone" else 2048):          # /tone lleva un registro de 2048 bytes en base64
+                if not 0 < n <= (12288 if ruta == "/guardar" else 4096 if ruta == "/tone" else 2048):          # /tone lleva un registro de 2048 bytes en base64; /guardar, dos
                     raise ValueError
                 j = json.loads(self.rfile.read(n).decode("utf-8"))
                 if not isinstance(j, dict):
@@ -798,6 +877,22 @@ def crear_servidor(estado, puerto, origenes_extra=()):
                         good, msg = estado.vivo.enviar_dual(j["on"] is True)
                 except (KeyError, TypeError, ValueError):
                     good, msg = False, "datos incompletos"
+            elif ruta in ("/guardar/preparar", "/guardar"):
+                extra = {}
+                try:
+                    if ruta == "/guardar/preparar":
+                        info, msg = estado.vivo.preparar_guardado(j["idx"], estado.carpeta)
+                        good = info is not None
+                        if good:
+                            extra.update(info)
+                    else:
+                        good, msg, ex = estado.vivo.guardar(j["idx"], base64.b64decode(j["t1"], validate=True), base64.b64decode(j["t2"], validate=True),
+                                                            j["token"], j["confirmar"])
+                        extra.update(ex)
+                except (KeyError, TypeError, ValueError, IndexError):
+                    good, msg = False, "datos incompletos"
+                cuerpo = json.dumps(dict({"ok": good, "msg": msg, "write": estado.vivo.estado_escritura()}, **extra)).encode()
+                return self._fin(200 if good else 409, "application/json", cuerpo, o)
             elif ruta in ("/mover", "/tone", "/escena"):
                 extra = {}
                 try:

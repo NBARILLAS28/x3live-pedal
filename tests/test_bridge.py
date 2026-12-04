@@ -187,7 +187,7 @@ time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2
 
 # ---- v1.8: cadena (0x12), lectura de la escena (0x00 / 0x21), cambio de modelo (0x04); bytes copiados de chain1.pcapng (GearBox, 2026-12-03) ----
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
-ok(B.VERSION == "1.8.1", "versión 1.8.1")
+ok(B.VERSION == "1.9.0", "versión 1.9.0")
 ok(B.armar_mover(0, (3, 5), (4, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 03 00 05 00 04 00 02 00"), "trama 0x12 Mod después -> antes = captura")
 ok(B.armar_mover(0, (4, 2), (3, 5)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 02 00 03 00 05 00"), "trama 0x12 Mod antes -> después = captura")
 ok(B.armar_mover(0, (4, 5), (5, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 05 00 05 00 02 00"), "trama 0x12 Delay después -> antes = captura")
@@ -259,6 +259,71 @@ v7 = B.Vivo(); v7.escritura = True; v7.conectado = True; v7.dev = DevFalso()
 th = threading.Thread(target=lambda: (time.sleep(0.05), v7.alimentar(trozos(bytes.fromhex("02000a030140000300000000"))))); th.start()
 r = v7.enviar_tone(0, reg, espera=1.0); th.join()
 ok(r == (True, "", True), "tone: el acuse 0x03 con estado 0 lo confirma: " + str(r))
+
+# ---- v1.9: GUARDAR un canal (PUT de GearBox, store1.pcapng) ----
+ok(B.etiqueta_canal(126) == "32C" and B.etiqueta_canal(0) == "1A" and B.etiqueta_canal(127) == "32D" and B.etiqueta_canal(5) == "2B", "etiqueta de canal 0..127 -> 1A..32D")
+t1g, t2g = reg, bytes(reg[:16]) + bytes(2032)
+fg = B.armar_guardar(126, t1g, t2g); cg = b"".join(f[4:] for f in fg)
+ok(len(cg) == 4108 and cg[:12] == bytes.fromhex("02 04 0a 40 01 03 00 02 7e 00 00 00") and cg[12:2060] == t1g and cg[2060:] == t2g, "guardar: cuerpo = 0x02 + idx + Tone 1 + Tone 2 (4108 bytes)")
+ok([len(f) for f in fg] == [256] * 16 + [80] and fg[0][2] == 1 and all(f[2] == 4 for f in fg[1:]) and fg[-1][0] == 76, "guardar: 16 fragmentos de 252 + 1 de 76")
+ok(B.decodificar(bytes.fromhex("02000a030240000300000000")) == {"k": "ack", "estado": 0}, "el acuse del PUT (clase 0x03, estado 0) se reconoce")
+# flujo completo contra una pedalera de mentira: preparar (respaldo) -> guardar (token + etiqueta) -> acuse -> verificación
+import glob as _g
+def pedal_guardar(estado_ack="00000000", verifica=True):
+    v = B.Vivo(); v.conectado = True; v.escritura = True; v.dev = DevFalso()
+    v.escena = {"seq": 0, "t": 0.0, "t1": bytes(lec[8:2056]), "t2": bytes(lec[2056:])}
+    return v
+vg = pedal_guardar()
+vg.leer = lambda idx=0, espera=2.0: ({"t1": lec[8:2056], "t2": lec[2056:], "seq": 1}, "")          # lectura del canal de destino
+info, msg = vg.preparar_guardado(126, tmp)
+ok(info and info["etiqueta"] == "32C" and len(info["token"]) == 16 and os.path.getsize(info["respaldo"]) == 4096 and open(info["respaldo"], "rb").read() == lec[8:4104], "preparar: respaldo de 4096 bytes del canal tal como está en la pedalera: " + str(msg))
+ok(B.nombre_registro(lec[8:2056]) == info["tone1"], "preparar: dice el nombre actual del Tone 1")
+ok(vg.dev.sal == [] , "preparar no escribe nada en la pedalera")
+ok(vg.guardar(126, t1g, t2g, "x" * 16, "32C")[0] is False and vg.dev.sal == [], "guardar con un testigo que no es: rechazado, nada sale")
+info, _ = vg.preparar_guardado(126, tmp)
+ok(vg.guardar(126, t1g, t2g, info["token"], "32D")[0] is False and vg.dev.sal == [], "guardar con la etiqueta de otro canal: rechazado")
+info, _ = vg.preparar_guardado(126, tmp)
+ok(vg.guardar(125, t1g, t2g, info["token"], "32B")[0] is False and vg.dev.sal == [], "el testigo de un canal no sirve para otro")
+info, _ = vg.preparar_guardado(126, tmp)
+ok(vg.guardar(126, t1g, t2g, info["token"], "32C", ahora=time.time() + 200)[0] is False and vg.dev.sal == [], "el testigo caduca a los 3 minutos")
+info, _ = vg.preparar_guardado(126, tmp); vg.escritura = False
+ok(vg.guardar(126, t1g, t2g, info["token"], "32C")[0] is False and vg.dev.sal == [], "con la escritura apagada no guarda")
+vg.escritura = True
+info, _ = vg.preparar_guardado(126, tmp)
+vg.guardar(126, t1g, t2g, info["token"], "32B")                                                   # intento fallido: gasta el testigo
+ok(vg.guardar(126, t1g, t2g, info["token"], "32C")[0] is False and vg.dev.sal == [], "el testigo es de un solo uso (tras un intento ya no sirve)")
+info, _ = vg.preparar_guardado(126, tmp)
+ok(vg.guardar(126, bytes(2048), t2g, info["token"], "32C")[0] is False and vg.dev.sal == [], "un Tone 1 vacío no se guarda")
+info, _ = vg.preparar_guardado(126, tmp)
+th = threading.Thread(target=lambda: (time.sleep(0.05), vg.alimentar(trozos(bytes.fromhex("02000a030240000300000000"))))); th.start()
+vg.leer = lambda idx=0, espera=2.0: ({"t1": t1g, "t2": t2g, "seq": 2}, "")                          # la relectura devuelve lo guardado
+r = vg.guardar(126, t1g, t2g, info["token"], "32C", espera=1.0); th.join()
+ok(r[0] and r[2] == {"confirmado": True, "verificado": True} and b"".join(d for _, d in vg.dev.sal) == b"".join(fg), "guardar: sale el PUT completo, la pedalera lo confirma (0x03/0) y la relectura coincide: " + str(r))
+info, _ = vg.preparar_guardado(126, tmp)
+r = vg.guardar(126, t1g, t2g, info["token"], "32C", espera=0.1)
+ok(r[0] is False and r[2].get("confirmado") is False, "sin acuse de la pedalera no se da por guardado: " + str(r))
+info, _ = vg.preparar_guardado(126, tmp)
+th = threading.Thread(target=lambda: (time.sleep(0.05), vg.alimentar(trozos(bytes.fromhex("02000a030240000300000001"))))); th.start()
+r = vg.guardar(126, t1g, t2g, info["token"], "32C", espera=1.0); th.join()
+ok(r[0] is False and "rechaz" in r[1], "acuse con estado distinto de 0: se informa como rechazado: " + str(r))
+vg.leer = lambda idx=0, espera=2.0: (None, "la pedalera no contestó a la lectura")
+ok(vg.preparar_guardado(126, tmp)[0] is None, "si no se puede leer el canal de destino, no hay respaldo ni testigo: no se guarda")
+ok(B.Vivo().preparar_guardado(200, tmp)[0] is None and B.Vivo().preparar_guardado(-1, tmp)[0] is None, "canal fuera de 0..127 rechazado")
+# por HTTP (auxiliar simulado)
+est.vivo.falso = True; est.vivo.escritura = False; est.vivo.simulados.clear(); est.vivo.t_envio = 0.0
+est.vivo.escena = {"seq": 1, "t": 0.0, "t1": lec[8:2056], "t2": lec[2056:]}
+t1b, t2b = base64.b64encode(t1g).decode(), base64.b64encode(t2g).decode()
+s, j = post("/guardar/preparar", {"idx": 126}); ok(s == 200 and j["ok"] and j["etiqueta"] == "32C" and os.path.exists(j["respaldo"]), "POST /guardar/preparar entrega testigo y respaldo")
+tok = j["token"]
+ok(post("/guardar", {"idx": 126, "t1": t1b, "t2": t2b, "token": tok, "confirmar": "32C"})[0] == 409 and not any(len(x) > 1000 for x in est.vivo.simulados), "POST /guardar con la escritura apagada: no manda nada")
+post("/escritura", {"on": True}); s, j = post("/guardar/preparar", {"idx": 126}); tok = j["token"]
+ok(post("/guardar", {"idx": 126, "t1": t1b, "t2": t2b, "token": tok, "confirmar": "1A"})[0] == 409, "POST /guardar con otra etiqueta: rechazado")
+s, j = post("/guardar/preparar", {"idx": 126}); tok = j["token"]
+s, j = post("/guardar", {"idx": 126, "t1": t1b, "t2": t2b, "token": tok, "confirmar": "32C"})
+ok(s == 200 and j["ok"] and est.vivo.simulados[-1] == b"".join(B.armar_guardar(126, t1g, t2g)), "POST /guardar manda el PUT completo")
+ok(post("/guardar", {"idx": 126, "t1": "!!!", "t2": t2b, "token": tok, "confirmar": "32C"})[0] == 409 and post("/guardar", {"idx": 126})[0] == 409, "POST /guardar con datos malos o incompletos: rechazado")
+ok(post("/guardar/preparar", {"idx": 126}, cabecera=False)[0] == 403 and post("/guardar", {"idx": 126}, origin="https://malo.example")[0] == 403, "guardar: mismo control de origen que escribir")
+post("/escritura", {"on": False})
 
 # ---- un solo programa: sirve la interfaz y se cierra solo ----
 s, h, b = get("/", None)

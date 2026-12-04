@@ -1099,11 +1099,12 @@ function lvBuild() {
     + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-rd" title="Lee de la pedalera el tone que tiene ahora (perillas, pedales encendidos/apagados, modelos y orden) y lo muestra aquí. No manda nada a la pedalera.">Leer pedalera</button>'
     + '<button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
     + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button>'
+    + '<button id="lv-sv" hidden title="Guarda de forma permanente en la memoria de la pedalera el canal que tienes abierto aquí (hace antes un respaldo del canal de destino y te pide confirmar)">Guardar en la pedalera</button>'
     + '<button id="lv-dg" hidden title="Prueba, bloque por bloque, que cada perilla del tone abierto se envía bien (mueve cada una un poquito y la regresa)">Diagnóstico</button></div>'
     + '<div class="lv-wrb" id="lv-dualb" hidden><button id="lv-d1" title="Activa Dual Tone en la pedalera (mensaje que manda GearBox; por confirmar)">Dual Tone ON</button><button id="lv-d0" title="Desactiva Dual Tone (por confirmar)">OFF</button></div><small id="lv-wmsg"></small></div>'
     + '<div class="lv-trim" title="Tone 1+2 Vol Trim (se cambia con los botones negros bajo la pantalla)">VOL TRIM<b id="lv-trim">—</b></div>';
   $("lv-wr").onclick = () => lvEscritura(!LV.wr); $("lv-rd").onclick = () => escenaLeer(false);
-  $("lv-rs").onclick = lvRestaurar; $("lv-dg").onclick = lvDiagnostico;
+  $("lv-rs").onclick = lvRestaurar; $("lv-dg").onclick = lvDiagnostico; $("lv-sv").onclick = lvGuardar;
   for (let i = 0; i < LV_ESC; i++) $("lk" + i).addEventListener("pointerdown", (e) => lvDown(e, i));
   $("lv-d1").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: true }); };
   $("lv-d0").onclick = () => { if (LV.wr) vivoCola("dual", "/dual", { on: false }); };
@@ -1123,6 +1124,7 @@ function lvModo(on) {
   if (b) { b.textContent = on ? "Dejar de enviar" : "Enviar a la pedalera"; b.classList.toggle("on", !!on); }
   if ($("lv-rs")) $("lv-rs").hidden = !on;
   if ($("lv-dg")) $("lv-dg").hidden = !on;
+  if ($("lv-sv")) $("lv-sv").hidden = !on;
   if ($("lv-dualb")) $("lv-dualb").hidden = !on;
   for (let i = 0; i < LV_ESC; i++) { const k = $("lk" + i); if (k) k.classList.toggle("wr", !!on); }
   document.body.classList.toggle("lv-envia", !!on);
@@ -1135,6 +1137,44 @@ function lvEscritura(on) {
     if (on) lvMsg(j.ok ? "Listo: arrastra las perillas de aquí, o edita en el editor el tone que suena en la pedalera." : (j.msg || "No se pudo activar"), !j.ok);
     else lvMsg("");
   }).catch(() => { lvModo(false); lvMsg("No hay conexión con el auxiliar", true); });
+}
+// ---- Guardar en la memoria permanente de la pedalera (PUT del canal abierto) --------------------------------------------------------------------------
+// Paso 1: el auxiliar lee el canal de DESTINO tal como está y lo respalda en un archivo. Paso 2: se muestra qué se va a reemplazar y se pide confirmar con el nombre del canal.
+// Paso 3: se manda Tone 1 + Tone 2 del editor; la pedalera confirma y el auxiliar vuelve a leer el canal para verificar. Nunca se guarda sin respaldo ni sin confirmar.
+function confirmDlg(title, lines, okText) {
+  return new Promise((res) => {
+    const b = document.querySelector("#dlg .box"), fin = (v) => { $("dlg").style.display = "none"; res(v); };
+    b.replaceChildren(el("h3", { text: title }), ...lines.map((l) => el("pre", { text: l })),
+      el("button", { id: "dlg-no", text: "Cancelar", onclick: () => fin(false) }), el("button", { id: "dlg-si", class: "pri", text: okText, onclick: () => fin(true) }));
+    $("dlg").style.display = "flex";
+  });
+}
+const regGuardar = (r) => { const c = r.slice(); for (let i = 0; i < 16; i++) if (c[i] === 0) c[i] = 32; return c; };      // los tones de la pedalera llevan el nombre relleno con espacios
+async function lvGuardar() {
+  if (LV.guardando) return;
+  if (!LV.wr) { lvMsg("Primero activa «Enviar a la pedalera».", true); return; }
+  if (!S.bundle || Tone.isEmpty(rec())) { lvMsg("Abre un tone con contenido para guardarlo.", true); return; }
+  if (LV.q.size || LV.qBusy) { lvMsg("Espera a que termine de enviarse lo último y vuelve a intentar.", true); return; }
+  LV.guardando = true; $("lv-sv").disabled = true;
+  try {
+    const ch = S.ch, a = S.bundle.recs[2 * ch], b = S.bundle.recs[2 * ch + 1];
+    lvMsg("Leyendo el canal " + chLabel(ch) + " de la pedalera y haciendo su respaldo…");
+    const p = await lvPost("/guardar/preparar", { idx: ch });
+    if (!p.ok) { lvMsg(p.msg || "No se pudo preparar el guardado", true); return; }
+    const nuevo = (r) => (Tone.isEmpty(r) ? "(vacío)" : "«" + Tone.name(r).trim() + "»");
+    const si = await confirmDlg("Guardar en la pedalera", [
+      `Canal ${chLabel(ch)} (${p.etiqueta})`,
+      `Ahora tiene: «${p.tone1}» / «${p.tone2}»\nSe reemplazará por: ${nuevo(a)} / ${nuevo(b)}`,
+      `Respaldo del canal actual hecho en:\n${p.respaldo}`,
+      "Esto escribe en la memoria PERMANENTE de la pedalera. Se guarda lo que ves en el editor (Tone 1 y Tone 2)."], `Sí, guardar en ${chLabel(ch)}`);
+    if (!si) { lvMsg("Guardado cancelado: no se escribió nada."); return; }
+    lvMsg("Guardando en " + chLabel(ch) + "…");
+    const j = await lvPost("/guardar", { idx: ch, t1: b64(regGuardar(a)), t2: b64(regGuardar(b)), token: p.token, confirmar: p.etiqueta });
+    if (!j.ok) { lvMsg((j.msg || "No se pudo guardar") + " (respaldo: " + p.respaldo + ")", true); return; }
+    lvMsg(j.verificado ? `Guardado en ${chLabel(ch)}: la pedalera lo confirmó y se verificó leyéndolo de nuevo.`
+      : `Guardado en ${chLabel(ch)}: la pedalera lo confirmó, pero no pude verificarlo leyéndolo de nuevo (revisa el canal en la pedalera).`, !j.verificado);
+  } catch (e) { lvMsg("No hay conexión con el auxiliar", true); }
+  finally { LV.guardando = false; $("lv-sv").disabled = false; }
 }
 // Cola de envío: un mensaje a la vez, ~40/s, y si una perilla se mueve mucho solo se manda su último valor.
 function vivoCola(key, path, body, fusion) { LV.q.delete(key); LV.q.set(key, { path, body, fusion }); vivoBomba(); }

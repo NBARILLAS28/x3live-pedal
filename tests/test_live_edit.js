@@ -11,6 +11,8 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     if(post){
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
       if(/\/escena$/.test(url)){ ctl.lecturas++; return res(ctl.escena?{ok:true,write:{activada:ctl.write},...ctl.escena}:{ok:false,msg:"sin escena",write:{activada:ctl.write}},ctl.escena?200:409); }
+      if(/\/guardar\/preparar$/.test(url)){ ctl.posts.push({ruta:"preparar",...body}); return res(ctl.prepFalla?{ok:false,msg:"no pude leer el canal de destino"}:{ok:true,token:"0123456789abcdef",etiqueta:(Math.floor(body.idx/4)+1)+"ABCD"[body.idx%4],tone1:"Viejo uno",tone2:"Viejo dos",respaldo:"C:\\respaldos-canal\\r.bin"},ctl.prepFalla?409:200); }
+      if(/\/guardar$/.test(url)){ ctl.posts.push({ruta:"guardar",...body}); return res({ok:true,confirmado:true,verificado:true,write:{activada:true}}); }
       if(/\/(mover|tone)$/.test(url)){ ctl.posts.push({ruta:url.replace(/.*\//,""),...body}); return res({ok:true,confirmado:true,write:{activada:true}}); }
       ctl.posts.push({ruta:url.replace(/.*\//,""),...body}); return res({ok:true,write:{activada:true}});
     }
@@ -103,6 +105,25 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
     ok(Buffer.from(rr).readFloatLE(96)===3.5,"y el Vol Trim de la pedalera se conserva"); }
   ok(/Aplicada «Cloud»/.test($("rmsg").textContent),"avisa: "+$("rmsg").textContent);
   E("undo()"); await wait(300); E("LV.shadow={}"); ctl.escena=null; $("tab-b").click();
+  // Guardar en la pedalera: respaldo + confirmación explícita antes de escribir
+  ctl.posts.length=0; E("S.ch=3;S.tone=0");
+  ok(!$("lv-sv").hidden,"con el envío activo aparece «Guardar en la pedalera»");
+  const chSv=E("S.ch"), recA=Buffer.from(E("Array.from(S.bundle.recs[2*S.ch])")), recB=Buffer.from(E("Array.from(S.bundle.recs[2*S.ch+1])"));
+  ctl.prepFalla=true; $("lv-sv").click(); await wait(200);
+  ok(ctl.posts.length===1 && ctl.posts[0].ruta==="preparar" && !ctl.posts.some(p=>p.ruta==="guardar") && /no pude leer/.test($("lv-wmsg").textContent) && d.querySelector("#dlg").style.display!=="flex","si no se puede respaldar el canal, no pide confirmar ni guarda: "+$("lv-wmsg").textContent);
+  ctl.prepFalla=false; ctl.posts.length=0; $("lv-sv").click(); await wait(200);
+  ok(ctl.posts.length===1 && ctl.posts[0].ruta==="preparar" && ctl.posts[0].idx===chSv,"primero pide el respaldo del canal de destino: "+JSON.stringify(ctl.posts));
+  const dtxt=d.querySelector("#dlg .box").textContent; ok(d.querySelector("#dlg").style.display==="flex" && /Viejo uno/.test(dtxt) && /respaldos-canal/.test(dtxt) && /PERMANENTE/.test(dtxt) && /Sí, guardar en/.test(dtxt),"el cuadro dice qué se reemplaza, dónde quedó el respaldo y que es permanente: "+dtxt.slice(0,160));
+  d.getElementById("dlg-no").click(); await wait(100);
+  ok(!ctl.posts.some(p=>p.ruta==="guardar") && /cancelado/.test($("lv-wmsg").textContent),"cancelar: no se escribe nada");
+  ctl.posts.length=0; $("lv-sv").click(); await wait(200); d.getElementById("dlg-si").click(); await wait(200);
+  const gg=ctl.posts.filter(p=>p.ruta==="guardar");
+  ok(gg.length===1 && gg[0].idx===chSv && gg[0].token==="0123456789abcdef" && gg[0].confirmar===(Math.floor(chSv/4)+1)+"ABCD"[chSv%4],"confirmar: manda el canal, el testigo y la etiqueta del canal: "+JSON.stringify(gg.map(x=>({idx:x.idx,c:x.confirmar}))));
+  if(gg.length){ const a1=Buffer.from(gg[0].t1,"base64"), b1=Buffer.from(gg[0].t2,"base64");
+    ok(a1.length===2048 && b1.length===2048 && a1.slice(16).equals(recA.slice(16)) && b1.slice(16).equals(recB.slice(16)),"se manda el Tone 1 y el Tone 2 del editor completos");
+    ok(!a1.slice(0,16).includes(0) && a1.slice(0,16).toString("latin1").trimEnd()===E("Tone.name(S.bundle.recs[2*S.ch])").trimEnd(),"el nombre va relleno con espacios, como en la pedalera"); }
+  ok(/verific/.test($("lv-wmsg").textContent) && !$("lv-wmsg").classList.contains("bad"),"avisa que se guardó y se verificó: "+$("lv-wmsg").textContent);
+  $("lv-wr").click(); await wait(100); ok($("lv-sv").hidden,"con el envío apagado se oculta el botón de guardar"); $("lv-wr").click(); await wait(100);
   // diagnóstico
   ctl.tones=[n1,n2||n1]; await wait(500); E("S.ch=0;S.tone=0"); ctl.posts.length=0;
   const antes=E("JSON.stringify(Array.from({length:12},(_,n)=>Blk.params(S.bundle.recs[0],n)))");
