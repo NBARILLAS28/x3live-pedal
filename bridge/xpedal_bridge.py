@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.4"
+VERSION = "1.9.5"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -793,7 +793,8 @@ def abrir_ventana(url):
     return webbrowser.open(url)
 
 
-GRACIA_ARRANQUE, GRACIA_CIERRE = 45.0, 60.0     # segundos: sin ninguna página al arrancar / sin página después de usarla
+GRACIA_ARRANQUE, GRACIA_CIERRE = 45.0, 240.0    # segundos: sin ninguna página al arrancar / sin página después de usarla
+# v1.9.5: antes eran 60 s; Chrome/Edge frenan los temporizadores de una ventana minimizada o tapada (hasta 1 vez por minuto) y el programa se cerraba solo en pleno uso.
 
 
 class Estado:
@@ -1001,7 +1002,38 @@ def crear_servidor(estado, puerto, origenes_extra=()):
     return ThreadingHTTPServer(("127.0.0.1", puerto), H)
 
 
+def iniciar_registro():
+    """v1.9.5: deja un archivo «MyXpedal-registro.txt» (junto al programa, o en la carpeta temporal) con los errores y con la razón por la que el programa se cierra."""
+    base = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    for carpeta in (base, os.environ.get("TEMP") or os.environ.get("TMPDIR") or "/tmp"):
+        try:
+            ruta = os.path.join(carpeta, "MyXpedal-registro.txt")
+            f = open(ruta, "a", encoding="utf-8", buffering=1)
+            break
+        except OSError:
+            f = None
+    if f is None:
+        return lambda *a: None
+    import traceback, faulthandler
+    def reg(*a):
+        try:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(str(x) for x in a) + "\n")
+        except Exception:
+            pass
+    def hook(tipo, val, tb):
+        reg("ERROR no controlado:", "".join(traceback.format_exception(tipo, val, tb)))
+    sys.excepthook = hook
+    threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+    try:
+        faulthandler.enable(f)
+    except Exception:
+        pass
+    reg("--- inicia My Xpedal auxiliar", VERSION)
+    return reg
+
+
 def main():
+    reg = iniciar_registro()
     ap = argparse.ArgumentParser(description="Auxiliar local de My Xpedal")
     ap.add_argument("--puerto", type=int, default=PORT)
     ap.add_argument("--carpeta", default=carpeta_por_defecto(), help="carpeta con los respaldos .x3m de GearBox")
@@ -1035,6 +1067,7 @@ def main():
         def vigilar():                      # sin ventana abierta, el programa termina solo
             while not est.parar.wait(5.0):
                 if est.debe_cerrar():
+                    reg("cierre automático: ninguna página usó el auxiliar en", int(time.time() - (est.ultimo or est.inicio)), "s")
                     srv.shutdown()
                     return
         threading.Thread(target=vigilar, daemon=True).start()
@@ -1045,6 +1078,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        reg("termina el auxiliar")
         est.parar.set()
         est.vivo.parar.set()
 

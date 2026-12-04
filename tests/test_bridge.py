@@ -187,7 +187,7 @@ time.sleep(0.01); v3.enviar_perilla(0, 3, 0x3F100003, 0.2); ok(len(df.ctrl) == 2
 
 # ---- v1.8: cadena (0x12), lectura de la escena (0x00 / 0x21), cambio de modelo (0x04); bytes copiados de chain1.pcapng (GearBox, 2026-12-03) ----
 FX = os.path.join(os.path.dirname(__file__), "fixtures")
-ok(B.VERSION == "1.9.4", "versión 1.9.4")
+ok(B.VERSION == "1.9.5", "versión 1.9.5")
 ok(B.armar_mover(0, (3, 5), (4, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 03 00 05 00 04 00 02 00"), "trama 0x12 Mod después -> antes = captura")
 ok(B.armar_mover(0, (4, 2), (3, 5)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 02 00 03 00 05 00"), "trama 0x12 Mod antes -> después = captura")
 ok(B.armar_mover(0, (4, 5), (5, 2)) == bytes.fromhex("14 00 01 00 04 00 0a 40 01 03 00 12 00 00 00 00 04 00 05 00 05 00 02 00"), "trama 0x12 Delay después -> antes = captura")
@@ -346,7 +346,7 @@ e2 = B.Estado(tmp, "POD X3-*.x3m", "", True)
 t0 = e2.inicio
 ok(not e2.debe_cerrar(t0 + 10) and e2.debe_cerrar(t0 + B.GRACIA_ARRANQUE + 1), "si nadie abre la página, se cierra tras la gracia de arranque")
 e2.tocar(); u = e2.ultimo
-ok(not e2.debe_cerrar(u + 30) and e2.debe_cerrar(u + B.GRACIA_CIERRE + 1), "tras usarlo, se cierra ~1 min después de cerrar la ventana")
+ok(not e2.debe_cerrar(u + 30) and e2.debe_cerrar(u + B.GRACIA_CIERRE + 1), "tras usarlo, se cierra unos minutos después de cerrar la ventana")
 srv.shutdown()
 print(f"{bad} FALLAS" if bad else "BRIDGE OK")
 sys.exit(1 if bad else 0)
