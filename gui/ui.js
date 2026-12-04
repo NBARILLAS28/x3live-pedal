@@ -54,6 +54,7 @@ function status() {
   $("b-undo").disabled = !S.undo.length;
   $("b-revert").disabled = !S.bundle || !S.dirty.has(cur());
   $("b-save").disabled = !S.bundle;
+  $("b-eq").disabled = !S.bundle;
   $("b-l6t").disabled = !S.bundle || Tone.isEmpty(rec());
   $("b-exp").disabled = !S.bundle || Tone.isEmpty(rec());
   $("l-cur").disabled = $("b-exp").disabled;
@@ -376,6 +377,62 @@ function undo() {
   const u = S.undo.pop(); if (!u) return;
   u.forEach(([i, r]) => S.bundle.recs[i].set(r)); touched(...u.map((x) => x[0])); renderList(); renderEdit();
 }
+
+// ---- EQ general (bloque EQ de varios tones a la vez) --------------------------------------------
+const EQ_PRESETS = [   // [nombre, modo, [dB por banda]]; "Plano" fija 0 dB y deja las frecuencias como están
+  ["Plano (0 dB)", "set", [0, 0, 0, 0]], ["Más graves", "add", [3, 1, 0, 0]], ["Más brillo", "add", [0, 0, 2, 3]],
+  ["Medios abiertos", "add", [2, -3, -2, 2]], ["Limpiar graves", "add", [-4, 0, 0, 0]], ["Suavizar agudos", "add", [0, 0, -2, -4]]];
+function eqDialog() {
+  if (!S.bundle) return;
+  const st = { mode: "add", scope: "todos", power: "on", bands: EQ_BANDS.map((_, k) => ({ use: false, db: 0, freq: EQ_DEF_FREQ[k] })) };
+  const box = document.querySelector("#dlg .box"), cnt = el("div", { class: "cnt" }), acts = el("div", { class: "acts" }), grid = el("div", { class: "grid" });
+  const apply = el("button", { class: "pri", text: "Aplicar" });
+  const nTargets = () => eqTargets(S.bundle.recs, cur(), st.scope).length;
+  const canApply = () => nTargets() && (st.power !== "keep" || st.bands.some((b) => b.use));
+  const refresh = () => {
+    cnt.textContent = `Se modificarán ${nTargets()} tone(s) con contenido.`; apply.disabled = !canApply();
+    grid.className = "grid " + st.mode; grid.replaceChildren();
+    st.bands.forEach((b, k) => {
+      const chk = el("input", { type: "checkbox", checked: b.use, onchange: (e) => { b.use = e.target.checked; apply.disabled = !canApply(); } });
+      grid.append(el("label", { class: "bn" }, chk, el("span", {}, EQ_BANDS[k][0], el("small", { text: EQ_BANDS[k][1] }))));
+      const out = el("output", { text: (b.db > 0 ? "+" : "") + b.db.toFixed(1) + " dB" });
+      const g = el("input", { type: "range", min: EQ_DB_MIN, max: EQ_DB_MAX, step: 0.1, value: b.db });
+      g.oninput = () => { b.db = +g.value; b.use = true; chk.checked = true; out.textContent = (b.db > 0 ? "+" : "") + b.db.toFixed(1) + " dB"; apply.disabled = !canApply(); };
+      grid.append(el("div", { class: "sl", title: st.mode === "add" ? "dB que se suman a lo que ya tiene cada tone" : "dB que se fijan en todos" }, g, out));
+      if (st.mode === "set") {
+        const fo = el("output", { text: Math.round(b.freq * 100) + " %" });
+        const f = el("input", { type: "range", min: 0, max: 1, step: 0.005, value: b.freq });
+        f.oninput = () => { b.freq = +f.value; b.use = true; chk.checked = true; fo.textContent = Math.round(b.freq * 100) + " %"; apply.disabled = !canApply(); };
+        grid.append(el("div", { class: "sl", title: "Posición de la frecuencia (0-100 %) dentro del rango de la banda" }, el("small", { text: "Frec." }), f, fo));
+      }
+    });
+  };
+  const sel = (opts, key, after) => { const s = el("select", {}, opts.map(([v, t]) => el("option", { value: v, text: t, selected: st[key] === v })));
+    s.onchange = () => { st[key] = s.value; refresh(); after && after(); }; return s; };
+  const modeSel = sel([["add", "Sumar dB (conserva las frecuencias de cada tone)"], ["set", "Fijar valores (iguales en todos)"]], "mode");
+  const pre = el("div", { class: "pre" }, EQ_PRESETS.map(([nm, mode, dbs]) => el("button", { text: nm, onclick: () => {
+    st.mode = mode; modeSel.value = mode; dbs.forEach((d, k) => { st.bands[k].db = d; st.bands[k].use = mode === "set" || d !== 0; }); refresh(); } })));
+  apply.onclick = () => {
+    const idxs = eqTargets(S.bundle.recs, cur(), st.scope); if (!idxs.length) return;
+    const opt = { mode: st.mode, bands: st.bands.map((b) => (b.use ? { db: b.db, freq: st.mode === "set" ? b.freq : null } : null)), power: st.power === "keep" ? null : st.power };
+    pushUndo(idxs); let changed = 0, clipped = 0;
+    for (const i of idxs) { const r = applyGeneralEq(S.bundle.recs[i], opt); if (r.changed) changed++; clipped += r.clipped; }
+    if (!changed) { S.undo.pop(); status(); } else touched(...idxs);
+    renderList(); renderEdit(); $("dlg").style.display = "none";
+    showDlg("EQ general aplicado", [`${changed} de ${idxs.length} tone(s) cambiaron.` + (clipped ? `\n${clipped} banda(s) llegaron al límite (−12.8 / +12.6 dB) y se recortaron.` : "") +
+      (changed ? "\nPuedes deshacerlo con «Deshacer» (Ctrl+Z)." : "\nNo había nada que cambiar."), "Es un cambio en el archivo .x3m abierto (en memoria): guarda una copia y pruébala en GearBox antes de enviarla a la pedalera."]);
+  };
+  const scope = sel([["tone", "Solo el tone actual"], ["canal", "Los 2 tones del canal actual"], ["banco", "Todo el banco actual (4 canales)"], ["todos", "Todos los tones del archivo"]], "scope");
+  const power = sel([["on", "Encender el EQ"], ["keep", "Dejar encendido/apagado como está"], ["off", "Apagar el EQ"]], "power");
+  const lab = (t, x) => el("label", {}, t, x);
+  box.replaceChildren(el("div", { class: "eq" }, el("h3", { text: "EQ general" }),
+    el("div", { class: "sub" }, "Ajusta el bloque EQ (4 bandas) de varios tones a la vez. Marca las bandas que quieres usar; las demás no se tocan."),
+    pre, el("div", { class: "opts" }, lab("Modo", modeSel)), grid, el("div", { class: "opts" }, lab("Aplicar a", scope), lab("EQ", power)), cnt,
+    acts));
+  acts.append(el("button", { text: "Cancelar", onclick: () => ($("dlg").style.display = "none") }), apply);
+  refresh(); $("dlg").style.display = "flex";
+}
+$("b-eq").onclick = eqDialog;
 
 $("b-open").onclick = () => $("f-x3m").click();
 $("b-l6t").onclick = () => $("f-l6t").click();

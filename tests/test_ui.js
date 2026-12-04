@@ -64,6 +64,23 @@ const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
   d.body.dispatchEvent(dropEv); await wait(200);
   ok($("llist").querySelectorAll(".litem").length===n0+2,"soltar 2 .l6t los agrega a la biblioteca");
   ok(!$("libp").hidden,"se abre la biblioteca");
+  // EQ general: diálogo, aplicar a todos los tones, deshacer
+  { const eqOf=(i)=>Array.from(w.eval("S.bundle.recs["+i+"]")).slice(1348,1348+140).join();
+    const all=w.eval("S.bundle.recs.map((r,i)=>i).filter(i=>!Tone.isEmpty(S.bundle.recs[i]))"); const before=all.map(eqOf), nonEq=(i)=>Array.from(w.eval("S.bundle.recs["+i+"]")).slice(0,1348).join();
+    const ne0=all.map(nonEq);
+    ok(!$("b-eq").disabled,"botón EQ general habilitado");
+    $("b-eq").click(); const box=d.querySelector("#dlg .box"); ok(d.getElementById("dlg").style.display==="flex" && /EQ general/.test(box.textContent),"se abre el diálogo EQ general");
+    const pre=[...box.querySelectorAll(".pre button")].find(b=>b.textContent==="Más brillo"); ok(!!pre,"preset Más brillo"); pre.click();
+    const chk=[...box.querySelectorAll(".grid input[type=checkbox]")]; ok(chk.length===4 && !chk[0].checked && chk[2].checked && chk[3].checked,"preset marca las bandas 3 y 4");
+    const cn=box.querySelector(".cnt").textContent; ok(new RegExp("Se modificarán "+all.length+" tone").test(cn),"cuenta de tones: "+cn);
+    const ap=box.querySelector(".acts button.pri"); ok(!ap.disabled,"Aplicar habilitado"); ap.click();
+    ok(/EQ general aplicado/.test(d.querySelector("#dlg .box").textContent),"informe del EQ general");
+    const after=all.map(eqOf); ok(after.filter((a,k)=>a!==before[k]).length>=all.length-2,"el EQ cambió en casi todos los tones");
+    ok(all.every((i,k)=>nonEq(i)===ne0[k]),"fuera del bloque EQ no cambió nada");
+    ok(/tone\(s\) modificado/.test($("file-info").textContent),"el archivo figura modificado");
+    $("dlg").style.display="none"; $("b-undo").click(); await wait(20);
+    ok(all.every((i,k)=>eqOf(i)===before[k]),"un solo Deshacer revierte el EQ en todos los tones");
+    ok(/sin cambios/.test($("file-info").textContent),"tras deshacer: "+$("file-info").textContent); }
   console.log(bad?bad+" FALLAS":"UI OK");
   process.exit(bad?1:0);
 })();
