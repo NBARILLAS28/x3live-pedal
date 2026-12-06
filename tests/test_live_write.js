@@ -7,7 +7,8 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
   w.fetch=(url,opt)=>{
     const post=opt&&opt.method==="POST", body=post?JSON.parse(opt.body):null;
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o)});
-    if(post){ ctl.headers.push(opt.headers["X-Xpedal"]);
+    if(post){
+      if(/\/sonda$/.test(url)) return res({ok:true,valores:ctl.sonda||{}}); ctl.headers.push(opt.headers["X-Xpedal"]);
       if(/\/escritura$/.test(url)){ ctl.escr.push(body.on); ctl.write=body.on; return res({ok:true,msg:"ok",write:{activada:ctl.write}}); }
       if(/\/knob$/.test(url)){ if(!ctl.write) return res({ok:false,msg:"escritura apagada",write:{activada:false}},409);
         if(ctl.fail){ ctl.write=false; return res({ok:false,msg:"se perdió la pedalera",write:{activada:false}},409); }

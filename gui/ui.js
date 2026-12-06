@@ -835,6 +835,25 @@ async function escenaBuscarCanal(t, nom, pref, auto) {
   }
   return flojo;
 }
+// Canal que tiene seleccionado la pedalera (consulta de solo lectura 0x21, argumento 8; medido en la X3 Live real: 8 = 03A, 10 = 03C). null si no contesta.
+async function lvConsultaCanal() {
+  try { const j = await lvPost("/sonda", { args: [8] }); const v = j && j.valores && j.valores[8]; return Number.isInteger(v) && v >= 0 && v < 128 ? v : null; } catch (e) { return null; }
+}
+// Sigue el canal de la pedalera preguntándoselo cada ~1,5 s: así el editor la sigue aunque no llegue ningún aviso espontáneo (tras encenderla, no manda ninguno).
+function lvSeguirCanal() {
+  if (LV.rd || LV.escenaPend || Date.now() < (LV.canalAt || 0) || (LV.wr && (LV.q.size || LV.qBusy))) return;
+  LV.canalAt = Date.now() + ((LV.canalFallos || 0) >= 3 ? 6000 : 1500);
+  lvConsultaCanal().then((k) => {
+    if (!Number.isInteger(k)) { LV.canalFallos = (LV.canalFallos || 0) + 1; return; }
+    LV.canalFallos = 0;
+    if (k === LV.canalVisto) return;
+    LV.canalVisto = k; LV.pedalSel = k;
+    if (LV.canalPedido && LV.canalPedido.idx === k && Date.now() - LV.canalPedido.t < 5000) return;      // lo cargué yo desde el editor: no se pisa lo que tiene el editor
+    LV.pedalCh = k; LV.sinc[k] = false;
+    if (S.bundle && k !== S.ch) selectCh(k, true);                                                        // el editor la sigue al instante
+    LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 300;                                 // y luego se lee su escena
+  });
+}
 async function escenaLeer(auto) {
   if (LV.rd) return false; LV.rd = true;
   try {
@@ -848,10 +867,11 @@ async function escenaLeer(auto) {
     const mismo = (c) => Tone.name(S.bundle.recs[2 * c]).trim() === nom[0], dosOk = (c) => Tone.name(S.bundle.recs[2 * c + 1]).trim() === nom[1];
     const todos = [...Array(128).keys()];
     let ch;
+    if (!Number.isInteger(LV.pedalCh)) { const k = await lvConsultaCanal(); if (Number.isInteger(k)) { LV.pedalCh = k; LV.pedalSel = k; } }   // la pedalera sabe su canal: consulta 0x21 arg 8 (medido: 8 = 3A, 10 = 3C)
     if (Number.isInteger(LV.pedalCh) && LV.pedalCh >= 0 && LV.pedalCh < 128) ch = LV.pedalCh;       // la pedalera dijo qué canal seleccionó (aviso 0x27): ese es
     if (ch === undefined) {                                                                          // si no lo dijo: el respaldo puede estar viejo o repetir nombres → se busca en la pedalera misma
       const cand = todos.filter((c) => mismo(c) && dosOk(c));
-      if (cand.length !== 1) ch = await escenaBuscarCanal(t, nom, cand, auto);
+      if (cand.length !== 1 && Date.now() - (LV.scanAt || 0) > 60000) { LV.scanAt = Date.now(); ch = await escenaBuscarCanal(t, nom, cand, auto); }   // último recurso, como mucho 1 vez por minuto
     }
     if (ch === undefined) ch = [S.ch, ...todos].find((c) => mismo(c) && dosOk(c));
     if (ch === undefined) ch = [S.ch, ...todos].find(mismo);
@@ -865,7 +885,7 @@ async function escenaLeer(auto) {
     if (!igual) { pushUndo(idxs); idxs.forEach((i, k) => S.bundle.recs[i].set(t[k])); }
     idxs.forEach((i) => { recalc(i); LV.shadow[i] = vivoSnap(S.bundle.recs[i]); });          // lo que viene de la pedalera no se le devuelve
     LV.names = nom.filter(Boolean);
-    LV.pedalCh = null; LV.sinc[ch] = true; refreshRow(ch); selectCh(ch, true); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
+    LV.pedalCh = null; LV.canalVisto = ch; LV.sinc[ch] = true; refreshRow(ch); selectCh(ch, true); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
     const m = "Escena leída de la pedalera: «" + nom[0] + "»" + (j.sel === 1 && nom[1] ? " (Tone 2 seleccionado)" : "") + donde + ".";
     lvMsg(m); if (!auto) note(m);
     return true;
@@ -951,6 +971,7 @@ function pollVivo() {
   }
   if (LV.built && BR.info.write && (BR.infoT || 0) > (LV.wrT || 0) && LV.wr !== !!BR.info.write.activada && !LV.q.size && !LV.qBusy) { lvModo(!!BR.info.write.activada); if (!LV.wr) lvMsg("El envío se desactivó", true); }
   if (document.hidden) return setTimeout(pollVivo, 2000);
+  lvSeguirCanal();
   fetch(BR.url + "/live?desde=" + (LV.seq >= 0 ? LV.seq : 99999999), { cache: "no-store" }).then((r) => r.json()).then((j) => {
     LV.seq = j.seq; liveShow(true); liveApply(j); setTimeout(pollVivo, 120);
   }).catch(() => { liveShow(false); LV.seq = -1; setTimeout(pollVivo, 1500); });

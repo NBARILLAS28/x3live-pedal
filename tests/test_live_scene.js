@@ -10,6 +10,7 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     const post=opt&&opt.method==="POST", body=post?JSON.parse(opt.body):null;
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o),arrayBuffer:()=>Promise.resolve(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length))});
     if(post){
+      if(/\/sonda$/.test(url)) return res({ok:true,valores:ctl.sonda||{}});
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
       if(/\/escena$/.test(url) && Number.isInteger(body.idx) && body.idx<128){            // lectura de un canal concreto (la pedalera lo contesta con SU contenido)
         ctl.lecIdx.push(body.idx); const c=ctl.canales&&ctl.canales[body.idx];
@@ -69,7 +70,7 @@ const b64=(a)=>Buffer.from(a).toString("base64");
   if(vacios.length){ ok(E("S.ch")===vacios[0] && E("Tone.name(S.bundle.recs["+(2*vacios[0])+"])")==="ZZ Nuevo","tone que no está en el respaldo -> primer canal vacío ("+vacios[0]+")"); }
   else console.log("(el respaldo de prueba no tiene canales vacíos: se omite esa comprobación)");
   // tone que NO está en el respaldo y la pedalera está en el canal 3A (8): el editor lo busca leyendo canales de la pedalera y se pone en 3A (no en 1A ni en un vacío)
-  { E("LV.escenaPend=false"); for(let k=0;k<60&&E("LV.rd");k++) await wait(200); E("selectCh(0)"); E("LV.pedalCh=null");
+  { E("LV.scanAt=0"); E("LV.escenaPend=false"); for(let k=0;k<60&&E("LV.rd");k++) await wait(200); E("selectCh(0)"); E("LV.pedalCh=null");
     const nombre=(rec,n)=>E("(()=>{const r=Uint8Array.from("+JSON.stringify(Array.from(rec))+");Tone.setName(r,'"+n+"');return Array.from(r)})()");
     const r8a=E("Array.from(S.bundle.recs[16])"), r8b=E("Array.from(S.bundle.recs[17])"), x1=nombre(r8a,"NERY-ROCK"), x2=nombre(r8b,"NERY-ROCK-FX");
     ctl.canales={}; for(let c=0;c<128;c++) ctl.canales[c]=[b64(c===8?x1:E("Array.from(S.bundle.recs["+2*c+"])")),b64(c===8?x2:E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
@@ -80,6 +81,19 @@ const b64=(a)=>Buffer.from(a).toString("base64");
     ok(ctl.lecIdx.length<=10,"y no lee todos los canales cuando lo encuentra pronto ("+ctl.lecIdx.length+")");
     ok(ctl.posts.length===0,"buscar el canal no manda nada a la pedalera");
     E("undo()"); ctl.canales=null; }
+  // la pedalera contesta su canal (consulta 0x21 arg 8): el editor lo usa sin leer canales a ciegas y la sigue cuando cambia de canal
+  { E("LV.escenaPend=false"); for(let k=0;k<60&&E("LV.rd");k++) await wait(200);
+    const par=(c)=>[b64(E("Array.from(S.bundle.recs["+2*c+"])")),b64(E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
+    ctl.canales=null; E("selectCh(0)"); E("LV.pedalCh=null"); E("LV.canalVisto=null"); ctl.lecIdx.length=0; ctl.posts.length=0;
+    const p12=par(12); ctl.escena={t1:p12[0],t2:p12[1],sel:0,idx:4294967295,seq:5}; ctl.sonda={8:12};
+    await wait(4500);
+    ok(E("S.ch")===12,"consulta de canal: el editor queda en el canal que dice la pedalera ("+E("S.ch")+")");
+    ok(ctl.lecIdx.length===0,"y sin leer canales a ciegas ("+ctl.lecIdx.length+")");
+    const p14=par(14); ctl.escena={t1:p14[0],t2:p14[1],sel:0,idx:4294967295,seq:6}; ctl.sonda={8:14};
+    await wait(7000);
+    ok(E("S.ch")===14 && E("LV.pedalSel")===14,"la pedalera cambia de canal: el editor la sigue ("+E("S.ch")+")");
+    ok(ctl.posts.every(p=>p.ruta!=="canal"&&p.ruta!=="knob"),"seguirla no manda nada a la pedalera: "+JSON.stringify(ctl.posts.map(p=>p.ruta)));
+    ctl.sonda=null; ctl.escena=null; }
   // sin respuesta de la pedalera: avisa y no toca nada
   ctl.escena=null; for(let k=0;k<60&&E("LV.rd");k++) await wait(200); const antes=E("JSON.stringify(Array.from(S.bundle.recs[0]))"); $("lv-rd").click(); await wait(3000);
   ok(E("JSON.stringify(Array.from(S.bundle.recs[0]))")===antes && /sin escena/.test($("lv-wmsg").textContent),"si la pedalera no contesta, avisa y no cambia nada: "+$("lv-wmsg").textContent);

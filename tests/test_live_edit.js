@@ -9,6 +9,7 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     const post=opt&&opt.method==="POST", body=post?JSON.parse(opt.body):null;
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o)});
     if(post){
+      if(/\/sonda$/.test(url)) return res({ok:true,valores:ctl.sonda||{}});
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
       if(/\/escena$/.test(url)){ ctl.lecturas++; return res(ctl.escena?{ok:true,write:{activada:ctl.write},...ctl.escena}:{ok:false,msg:"sin escena",write:{activada:ctl.write}},ctl.escena?200:409); }
       if(/\/guardar\/preparar$/.test(url)){ ctl.posts.push({ruta:"preparar",...body}); return res(ctl.prepFalla?{ok:false,msg:"no pude leer el canal de destino"}:{ok:true,token:"0123456789abcdef",etiqueta:(Math.floor(body.idx/4)+1)+"ABCD"[body.idx%4],tone1:"Viejo uno",tone2:"Viejo dos",respaldo:"C:\\respaldos-canal\\r.bin"},ctl.prepFalla?409:200); }
