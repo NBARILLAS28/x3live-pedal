@@ -123,6 +123,13 @@ const $=(i)=>d.getElementById(i), wait=(ms)=>new Promise(r=>setTimeout(r,ms)), E
   // Guardar en la pedalera: respaldo + confirmación explícita antes de escribir
   ctl.posts.length=0; E("S.ch=3;S.tone=0");
   ok(!$("lv-sv").hidden,"con el envío activo aparece «Guardar en la pedalera»");
+  // si la pedalera está en otro canal que el editor, Guardar se niega (no se guarda en el canal equivocado)
+  { const ps=E("LV.pedalSel"), sc=E("S.ch"); E("LV.pedalSel="+((sc+1)%128)); ctl.posts.length=0; $("lv-sv").click(); await wait(150);
+    ok(!ctl.posts.some(p=>p.ruta==="/guardar/preparar"||p.ruta==="guardar") && /equivocado/.test($("lv-wmsg").textContent),"Guardar se niega si la pedalera está en otro canal: "+$("lv-wmsg").textContent.slice(0,80));
+    E("LV.pedalSel="+sc); }
+  // un aviso de canal de la pedalera mueve el editor al instante, aunque la lectura de la escena falle
+  { const esc=ctl.escena; ctl.escena=null; E("LV.avisoSeq=1000"); const to=(E("S.ch")+5)%128; ctl.eventos=[{k:"aviso",clase:35,seq:1001,t:1},{k:"aviso",clase:39,idx:to,seq:1002,t:1}]; await wait(900);
+    ok(E("S.ch")===to && E("LV.pedalSel")===to,"el editor sigue el canal que elige la pedalera aunque no se pueda leer la escena (ch="+E("S.ch")+")"); ctl.eventos=[]; ctl.escena=esc; E("LV.pedalSel=S.ch"); }
   const chSv=E("S.ch"), recA=Buffer.from(E("Array.from(S.bundle.recs[2*S.ch])")), recB=Buffer.from(E("Array.from(S.bundle.recs[2*S.ch+1])"));
   ctl.prepFalla=true; $("lv-sv").click(); await wait(200);
   ok(ctl.posts.length===1 && ctl.posts[0].ruta==="preparar" && !ctl.posts.some(p=>p.ruta==="guardar") && /no pude leer/.test($("lv-wmsg").textContent) && d.querySelector("#dlg").style.display!=="flex","si no se puede respaldar el canal, no pide confirmar ni guarda: "+$("lv-wmsg").textContent);

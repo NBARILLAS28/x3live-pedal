@@ -92,14 +92,14 @@ function renderList() {
     L.append(el("div", { class: "row" + (ch === S.ch ? " sel" : ""), "data-ch": ch, "data-l": ch % 4, onclick: () => selectCh(ch) }, rowContent(ch)));
   }
 }
-function selectCh(ch) {
+function selectCh(ch, sinPedal) {
   const cambia = ch !== S.ch;
   S.ch = ch; S.tone = 0; S.blk = 0; document.querySelectorAll(".row").forEach((r) => r.classList.toggle("sel", +r.dataset.ch === ch)); renderEdit(); status();
-  if (cambia && typeof LV !== "undefined" && LV.wr && !LV.rd && S.bundle && !Tone.isEmpty(S.bundle.recs[2 * ch])) lvCanal(ch);          // con el envío activo, elegir un canal aquí también lo carga en la pedalera
+  if (cambia && !sinPedal && typeof LV !== "undefined" && LV.wr && !LV.rd && S.bundle && !Tone.isEmpty(S.bundle.recs[2 * ch])) lvCanal(ch);          // con el envío activo, elegir un canal aquí también lo carga en la pedalera
 }
 // Elegir un canal en el editor lo selecciona también en la pedalera (el mismo mensaje que manda GearBox al cargar un canal). No escribe memoria: solo cambia el tone en edición.
 // La pedalera pasa a tener lo que está guardado en ella en ese canal; las ediciones siguientes se envían respecto al respaldo abierto (como antes).
-function lvCanal(ch) { LV.canalPedido = { idx: ch, t: Date.now() }; LV.shadow[2 * ch] = LV.shadow[2 * ch + 1] = undefined; vivoCola("canal", "/canal", { idx: ch }); }
+function lvCanal(ch) { LV.canalPedido = { idx: ch, t: Date.now() }; LV.pedalSel = ch; LV.sinc[ch] = false; LV.shadow[2 * ch] = LV.shadow[2 * ch + 1] = undefined; vivoCola("canal", "/canal", { idx: ch }); }
 
 // ---- Edición ------------------------------------------------------------------------------------
 function live(input, fn) {            // un solo punto de deshacer por gesto (tecleo)
@@ -526,7 +526,7 @@ pedalChip(); pollPedal();
 // Con la pedalera en WinUSB, el auxiliar entrega por /live lo que ella manda al mover perillas, cambiar de tone o el Vol Trim.
 // Esta franja solo MUESTRA: no cambia el tone abierto en el editor ni manda nada a la pedalera.
 var LVHOOK;   // (var: existe antes de que renderEdit() corra por primera vez)
-const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {}, wr: false, pe: {}, mine: {}, orig: {}, moved: new Set(), sendT: 0, q: new Map(), qBusy: false, drag: null, names: [], shadow: {}, warned: "" };
+const LV = { seq: -1, vals: {}, trim: null, tone: "", hot: {}, built: false, sw: {}, wr: false, pe: {}, mine: {}, orig: {}, moved: new Set(), sendT: 0, q: new Map(), qBusy: false, drag: null, names: [], shadow: {}, warned: "", sinc: {}, pedalSel: null };
 const LV_ESC = 6;   // perillas de la franja que se pueden mover (Drive…Verb; "Tone Vol" no: por confirmar)
 const LV_KNOBS = [  // [etiqueta, bloque, grupo, tag]  (tags medidos en la pedalera real, 2026-12-01)
   ["Drive", 0, 3, 0x3f100003], ["Bass", 0, 3, 0x3f100000], ["Mid", 0, 3, 0x3f100001], ["Treb", 0, 3, 0x3f100002],
@@ -622,6 +622,7 @@ async function lvGuardar() {
   if (!LV.wr) { lvMsg("Primero activa «Enviar a la pedalera».", true); return; }
   if (!S.bundle || Tone.isEmpty(rec())) { lvMsg("Abre un tone con contenido para guardarlo.", true); return; }
   if (LV.q.size || LV.qBusy) { lvMsg("Espera a que termine de enviarse lo último y vuelve a intentar.", true); return; }
+  if (Number.isInteger(LV.pedalSel) && LV.pedalSel !== S.ch) { lvMsg("La pedalera está en el canal " + chLabel(LV.pedalSel) + " y el editor en el " + chLabel(S.ch) + ". Elige en el editor el canal " + chLabel(LV.pedalSel) + " (o pisa el " + chLabel(S.ch) + " en la pedalera) para no guardar en el canal equivocado.", true); return; }
   LV.guardando = true; $("lv-sv").disabled = true;
   try {
     const ch = S.ch, a = S.bundle.recs[2 * ch], b = S.bundle.recs[2 * ch + 1];
@@ -633,6 +634,7 @@ async function lvGuardar() {
       `Canal ${chLabel(ch)} (${p.etiqueta})`,
       `Ahora tiene: «${p.tone1}» / «${p.tone2}»\nSe reemplazará por: ${nuevo(a)} / ${nuevo(b)}`,
       `Respaldo del canal actual hecho en:\n${p.respaldo}`,
+      ...(LV.sinc[ch] === false ? ["⚠ Este canal del editor NO se ha sincronizado con la pedalera (lo que ves puede ser un respaldo viejo). Si no estás seguro, cancela y pulsa «Leer pedalera»."] : []),
       "Esto escribe en la memoria PERMANENTE de la pedalera. Se guarda lo que ves en el editor (Tone 1 y Tone 2)."], `Sí, guardar en ${chLabel(ch)}`);
     if (!si) { lvMsg("Guardado cancelado: no se escribió nada."); return; }
     lvMsg("Guardando en " + chLabel(ch) + "…");
@@ -820,7 +822,7 @@ async function escenaLeer(auto) {
     if (!igual) { pushUndo(idxs); idxs.forEach((i, k) => S.bundle.recs[i].set(t[k])); }
     idxs.forEach((i) => { recalc(i); LV.shadow[i] = vivoSnap(S.bundle.recs[i]); });          // lo que viene de la pedalera no se le devuelve
     LV.names = nom.filter(Boolean);
-    LV.pedalCh = null; refreshRow(ch); selectCh(ch); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
+    LV.pedalCh = null; LV.sinc[ch] = true; refreshRow(ch); selectCh(ch, true); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
     const m = "Escena leída de la pedalera: «" + nom[0] + "»" + (j.sel === 1 && nom[1] ? " (Tone 2 seleccionado)" : "") + donde + ".";
     lvMsg(m); if (!auto) note(m);
     return true;
@@ -875,7 +877,11 @@ function liveApply(j) {
     const nuevos = avisos.filter((e) => e.seq > LV.avisoSeq), canal = nuevos.filter((e) => e.clase === 39 && Number.isInteger(e.idx) && e.idx >= 0 && e.idx < 128).pop();
     LV.avisoSeq = avisoMax;
     const propio = canal && LV.canalPedido && LV.canalPedido.idx === canal.idx && Date.now() - LV.canalPedido.t < 5000;      // lo cargué yo desde el editor: no se pisa lo que tiene el editor
-    if (canal && !propio) LV.pedalCh = canal.idx;
+    if (canal) LV.pedalSel = canal.idx;                                            // canal que la pedalera tiene seleccionado: a ese va «Guardar»
+    if (canal && !propio) {
+      LV.pedalCh = canal.idx; LV.sinc[canal.idx] = false;
+      if (S.bundle && canal.idx !== S.ch) selectCh(canal.idx, true);              // el editor la sigue al instante, aunque la lectura de la escena tarde o falle
+    }
     if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
   }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
