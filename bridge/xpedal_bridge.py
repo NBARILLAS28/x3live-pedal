@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.5"
+VERSION = "1.9.6"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -367,7 +367,16 @@ class Vivo:
                             pass
                         self.saludado = True
                     for t in tramas:                          # cada fragmento es una transferencia aparte (como GearBox)
-                        dev.write(EP_CTRL_OUT, t, timeout=500)
+                        try:
+                            dev.write(EP_CTRL_OUT, t, timeout=500)
+                        except Exception as e1:
+                            if not (getattr(e1, "errno", None) in (110, 10060) or "timeout" in str(e1).lower()):
+                                raise
+                            try:                              # v1.9.6: tras una pausa/suspensión el endpoint puede quedar parado: se limpia y se reintenta ESE fragmento una vez
+                                dev.clear_halt(EP_CTRL_OUT)
+                            except Exception:
+                                pass
+                            dev.write(EP_CTRL_OUT, t, timeout=1500)
                 except Exception as e:
                     if not lectura:
                         self.escritura = False

@@ -3,7 +3,7 @@
 const fs=require("fs"), path=require("path"), {JSDOM}=require("jsdom");
 const html=fs.readFileSync(path.join(__dirname,"../gui/my-xpedal.html"),"utf8");
 const bytes=fs.readFileSync(process.argv[2]);
-const ctl={write:false, posts:[], escena:null, lecturas:0, conectado:true};
+const ctl={write:false, posts:[], escena:null, lecturas:0, conectado:true, canales:null, lecIdx:[]};
 const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"http://localhost/",beforeParse(w){
   w.Element.prototype.scrollIntoView=function(){};
   w.fetch=(url,opt)=>{
@@ -11,6 +11,10 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o),arrayBuffer:()=>Promise.resolve(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length))});
     if(post){
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
+      if(/\/escena$/.test(url) && Number.isInteger(body.idx) && body.idx<128){            // lectura de un canal concreto (la pedalera lo contesta con SU contenido)
+        ctl.lecIdx.push(body.idx); const c=ctl.canales&&ctl.canales[body.idx];
+        return res(c?{ok:true,write:{activada:ctl.write},t1:c[0],t2:c[1],sel:null,idx:body.idx,seq:9}:{ok:false,msg:"sin canal",write:{activada:ctl.write}},c?200:409);
+      }
       if(/\/escena$/.test(url)){ ctl.lecturas++; return res(ctl.escena?{ok:true,write:{activada:ctl.write},...ctl.escena}:{ok:false,msg:"sin escena",write:{activada:ctl.write}},ctl.escena?200:409); }
       ctl.posts.push({ruta:url.replace(/.*\//,""),...body}); return res({ok:true,confirmado:true,write:{activada:true}});
     }
@@ -64,6 +68,18 @@ const b64=(a)=>Buffer.from(a).toString("base64");
   $("lv-rd").click(); await wait(300);
   if(vacios.length){ ok(E("S.ch")===vacios[0] && E("Tone.name(S.bundle.recs["+(2*vacios[0])+"])")==="ZZ Nuevo","tone que no está en el respaldo -> primer canal vacío ("+vacios[0]+")"); }
   else console.log("(el respaldo de prueba no tiene canales vacíos: se omite esa comprobación)");
+  // tone que NO está en el respaldo y la pedalera está en el canal 3A (8): el editor lo busca leyendo canales de la pedalera y se pone en 3A (no en 1A ni en un vacío)
+  { E("selectCh(0)"); E("LV.pedalCh=null");
+    const nombre=(rec,n)=>E("(()=>{const r=Uint8Array.from("+JSON.stringify(Array.from(rec))+");Tone.setName(r,'"+n+"');return Array.from(r)})()");
+    const r8a=E("Array.from(S.bundle.recs[16])"), r8b=E("Array.from(S.bundle.recs[17])"), x1=nombre(r8a,"NERY-ROCK"), x2=nombre(r8b,"NERY-ROCK-FX");
+    ctl.canales={}; for(let c=0;c<128;c++) ctl.canales[c]=[b64(c===8?x1:E("Array.from(S.bundle.recs["+2*c+"])")),b64(c===8?x2:E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
+    ctl.escena={t1:b64(x1),t2:b64(x2),sel:0,idx:4294967295,seq:3}; ctl.lecIdx.length=0; ctl.posts.length=0;
+    $("lv-rd").click(); await wait(1500);
+    ok(E("S.ch")===8,"tone nuevo: lo busca en la pedalera y selecciona el canal 3A (8), no 1A: "+E("S.ch")+" leyó "+ctl.lecIdx.length+" canales");
+    ok(E("Tone.name(S.bundle.recs[16]).trim()")==="NERY-ROCK","el editor muestra en 3A lo que la pedalera tiene ahí");
+    ok(ctl.lecIdx.length<=10,"y no lee todos los canales cuando lo encuentra pronto ("+ctl.lecIdx.length+")");
+    ok(ctl.posts.length===0,"buscar el canal no manda nada a la pedalera");
+    E("undo()"); ctl.canales=null; }
   // sin respuesta de la pedalera: avisa y no toca nada
   ctl.escena=null; const antes=E("JSON.stringify(Array.from(S.bundle.recs[0]))"); $("lv-rd").click(); await wait(300);
   ok(E("JSON.stringify(Array.from(S.bundle.recs[0]))")===antes && /sin escena/.test($("lv-wmsg").textContent),"si la pedalera no contesta, avisa y no cambia nada: "+$("lv-wmsg").textContent);

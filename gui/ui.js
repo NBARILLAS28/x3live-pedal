@@ -814,6 +814,26 @@ function vivoSync(idxs) {
 // ---- Pedalera -> editor: lee la escena que tiene la pedalera (perillas, pedales encendidos/apagados, modelos, orden) -------------------
 // La pedalera entrega el tone en EDICIÓN completo (Tone 1 + Tone 2, mismo formato que el .x3m). Se coloca en el canal del respaldo que tiene ese tone
 // (por nombre); si no está, en el primer canal vacío. Se puede deshacer, y no se manda nada de vuelta a la pedalera.
+// Al conectar la pedalera no avisa qué canal tiene seleccionado (el aviso 0x27 solo llega al cambiar). Si el respaldo no basta para saberlo
+// (tone nuevo, tone repetido en varios canales o respaldo viejo), se leen canales de la pedalera (solo lectura) hasta dar con el que es igual
+// al tone en edición (o con el mismo nombre). Primero los candidatos por nombre, luego el resto.
+async function escenaBuscarCanal(t, nom, pref, auto) {
+  const orden = [...new Set([...pref, S.ch, ...Array(128).keys()])]; let fallos = 0, flojo;
+  for (let n = 0; n < orden.length; n++) {
+    if (Number.isInteger(LV.pedalCh)) return LV.pedalCh;           // mientras tanto la pedalera dijo cuál es
+    if (!LV.conn || (LV.wr && (LV.q.size || LV.qBusy))) return flojo;
+    lvMsg("Buscando en la pedalera el canal de «" + nom[0] + "»… " + (n + 1) + "/128");
+    let j = null; try { j = await lvPost("/escena", { idx: orden[n] }); } catch (e) { j = null; }
+    if (!j || !j.ok || !j.t1 || !j.t2) { if (++fallos >= 4) return flojo; continue; }
+    fallos = 0;
+    const a = unb64(j.t1), b = unb64(j.t2);
+    if (a.length !== 2048 || b.length !== 2048) continue;
+    if (same(a, t[0]) && same(b, t[1])) return orden[n];
+    if (flojo === undefined && Tone.name(a).trim() === nom[0] && Tone.name(b).trim() === (nom[1] || "")) flojo = orden[n];
+    if (flojo !== undefined && n + 1 >= pref.length) return flojo;
+  }
+  return flojo;
+}
 async function escenaLeer(auto) {
   if (LV.rd) return false; LV.rd = true;
   try {
@@ -828,6 +848,10 @@ async function escenaLeer(auto) {
     const todos = [...Array(128).keys()];
     let ch;
     if (Number.isInteger(LV.pedalCh) && LV.pedalCh >= 0 && LV.pedalCh < 128) ch = LV.pedalCh;       // la pedalera dijo qué canal seleccionó (aviso 0x27): ese es
+    if (ch === undefined) {                                                                          // si no lo dijo: el respaldo puede estar viejo o repetir nombres → se busca en la pedalera misma
+      const cand = todos.filter((c) => mismo(c) && dosOk(c));
+      if (cand.length !== 1) ch = await escenaBuscarCanal(t, nom, cand, auto);
+    }
     if (ch === undefined) ch = [S.ch, ...todos].find((c) => mismo(c) && dosOk(c));
     if (ch === undefined) ch = [S.ch, ...todos].find(mismo);
     let donde = "";
