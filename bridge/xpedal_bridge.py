@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.7"
+VERSION = "1.9.8"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -328,7 +328,7 @@ class Vivo:
         self.escena = None                                    # v1.8: última lectura completa {"seq", "t", "t1", "t2"} (registros de 2048 bytes)
         self.escena_seq = 0
         self.tone_sel = None                                  # v1.8: tone seleccionado en la pedalera (0 = Tone 1, 1 = Tone 2), si lo ha dicho
-        self.reabrir = False
+        self.reabrir, self.t_reabrir = False, 0.0
         self.rlock = threading.Lock()                         # una lectura/consulta a la vez
         self.pend_guardar = None                              # v1.9: {"idx", "token", "t"} del último «preparar» (un solo uso)
         self.lecturas = 0
@@ -380,7 +380,9 @@ class Vivo:
                             try:
                                 dev.write(EP_CTRL_OUT, t, timeout=1500)
                             except Exception:
-                                self.reabrir = True               # v1.9.7: el USB quedó mudo: el hilo de lectura cierra y reabre la conexión (solo lectura/saludo, nada se escribe en la pedalera)
+                                if time.time() - self.t_reabrir > 30:      # v1.9.8: como mucho una reapertura cada 30 s (si no, se ve como conexión que fluctúa)
+                                    self.reabrir, self.t_reabrir = True, time.time()
+                                #        v1.9.7: el USB quedó mudo: el hilo de lectura cierra y reabre la conexión (solo lectura/saludo, nada se escribe en la pedalera)
                                 raise
                 except Exception as e:
                     if not lectura:
