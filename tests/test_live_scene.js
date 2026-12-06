@@ -69,19 +69,19 @@ const b64=(a)=>Buffer.from(a).toString("base64");
   if(vacios.length){ ok(E("S.ch")===vacios[0] && E("Tone.name(S.bundle.recs["+(2*vacios[0])+"])")==="ZZ Nuevo","tone que no está en el respaldo -> primer canal vacío ("+vacios[0]+")"); }
   else console.log("(el respaldo de prueba no tiene canales vacíos: se omite esa comprobación)");
   // tone que NO está en el respaldo y la pedalera está en el canal 3A (8): el editor lo busca leyendo canales de la pedalera y se pone en 3A (no en 1A ni en un vacío)
-  { E("selectCh(0)"); E("LV.pedalCh=null");
+  { E("LV.escenaPend=false"); for(let k=0;k<60&&E("LV.rd");k++) await wait(200); E("selectCh(0)"); E("LV.pedalCh=null");
     const nombre=(rec,n)=>E("(()=>{const r=Uint8Array.from("+JSON.stringify(Array.from(rec))+");Tone.setName(r,'"+n+"');return Array.from(r)})()");
     const r8a=E("Array.from(S.bundle.recs[16])"), r8b=E("Array.from(S.bundle.recs[17])"), x1=nombre(r8a,"NERY-ROCK"), x2=nombre(r8b,"NERY-ROCK-FX");
     ctl.canales={}; for(let c=0;c<128;c++) ctl.canales[c]=[b64(c===8?x1:E("Array.from(S.bundle.recs["+2*c+"])")),b64(c===8?x2:E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
     ctl.escena={t1:b64(x1),t2:b64(x2),sel:0,idx:4294967295,seq:3}; ctl.lecIdx.length=0; ctl.posts.length=0;
-    $("lv-rd").click(); await wait(1500);
+    $("lv-rd").click(); await wait(6500);
     ok(E("S.ch")===8,"tone nuevo: lo busca en la pedalera y selecciona el canal 3A (8), no 1A: "+E("S.ch")+" leyó "+ctl.lecIdx.length+" canales");
     ok(E("Tone.name(S.bundle.recs[16]).trim()")==="NERY-ROCK","el editor muestra en 3A lo que la pedalera tiene ahí");
     ok(ctl.lecIdx.length<=10,"y no lee todos los canales cuando lo encuentra pronto ("+ctl.lecIdx.length+")");
     ok(ctl.posts.length===0,"buscar el canal no manda nada a la pedalera");
     E("undo()"); ctl.canales=null; }
   // sin respuesta de la pedalera: avisa y no toca nada
-  ctl.escena=null; const antes=E("JSON.stringify(Array.from(S.bundle.recs[0]))"); $("lv-rd").click(); await wait(300);
+  ctl.escena=null; for(let k=0;k<60&&E("LV.rd");k++) await wait(200); const antes=E("JSON.stringify(Array.from(S.bundle.recs[0]))"); $("lv-rd").click(); await wait(3000);
   ok(E("JSON.stringify(Array.from(S.bundle.recs[0]))")===antes && /sin escena/.test($("lv-wmsg").textContent),"si la pedalera no contesta, avisa y no cambia nada: "+$("lv-wmsg").textContent);
   console.log(bad?bad+" FALLAS":"LIVE SCENE OK"); process.exit(bad?1:0);
 })();

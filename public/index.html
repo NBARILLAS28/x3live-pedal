@@ -1393,6 +1393,7 @@ async function escenaBuscarCanal(t, nom, pref, auto) {
     if (Number.isInteger(LV.pedalCh)) return LV.pedalCh;           // mientras tanto la pedalera dijo cuál es
     if (!LV.conn || (LV.wr && (LV.q.size || LV.qBusy))) return flojo;
     lvMsg("Buscando en la pedalera el canal de «" + nom[0] + "»… " + (n + 1) + "/128");
+    if (n) await new Promise((r) => setTimeout(r, 400));              // sin ráfagas: la pedalera se queda muda si se le leen canales sin pausa
     let j = null; try { j = await lvPost("/escena", { idx: orden[n] }); } catch (e) { j = null; }
     if (!j || !j.ok || !j.t1 || !j.t2) { if (++fallos >= 4) return flojo; continue; }
     fallos = 0;

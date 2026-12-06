@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.6"
+VERSION = "1.9.7"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -328,6 +328,7 @@ class Vivo:
         self.escena = None                                    # v1.8: última lectura completa {"seq", "t", "t1", "t2"} (registros de 2048 bytes)
         self.escena_seq = 0
         self.tone_sel = None                                  # v1.8: tone seleccionado en la pedalera (0 = Tone 1, 1 = Tone 2), si lo ha dicho
+        self.reabrir = False
         self.rlock = threading.Lock()                         # una lectura/consulta a la vez
         self.pend_guardar = None                              # v1.9: {"idx", "token", "t"} del último «preparar» (un solo uso)
         self.lecturas = 0
@@ -376,7 +377,11 @@ class Vivo:
                                 dev.clear_halt(EP_CTRL_OUT)
                             except Exception:
                                 pass
-                            dev.write(EP_CTRL_OUT, t, timeout=1500)
+                            try:
+                                dev.write(EP_CTRL_OUT, t, timeout=1500)
+                            except Exception:
+                                self.reabrir = True               # v1.9.7: el USB quedó mudo: el hilo de lectura cierra y reabre la conexión (solo lectura/saludo, nada se escribe en la pedalera)
+                                raise
                 except Exception as e:
                     if not lectura:
                         self.escritura = False
@@ -682,7 +687,10 @@ class Vivo:
                 self.dev, self.saludado, self.escritura = dev, False, False        # cada conexión nueva empieza con la escritura apagada
                 self.conectado, self.error = True, ""
                 ens = Ensamblador()
+                self.reabrir = False
                 while not self.parar.is_set():
+                    if self.reabrir:
+                        raise OSError("la pedalera dejó de aceptar mensajes: se reabre la conexión USB")
                     try:
                         d = bytes(dev.read(EP_CTRL_IN, 64, timeout=30))     # paquete de 64 bytes (v1.8: ya no 512; el flujo lo arma el Ensamblador)
                         for m in ens.push(d):
