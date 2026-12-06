@@ -1408,7 +1408,7 @@ async function escenaLeer(auto) {
   if (LV.rd) return false; LV.rd = true;
   try {
     const j = await lvPost("/escena", {});
-    if (!j.ok || !j.t1 || !j.t2) { if (!auto) lvMsg(j.msg || "No se pudo leer la pedalera", true); return false; }
+    if (!j.ok || !j.t1 || !j.t2) { if (!auto || /timed out|10060|sin conexi/i.test(j.msg || "")) lvMsg(/timed out|10060/i.test(j.msg || "") ? "⚠ La pedalera ve el USB pero NO contesta (timeout). Apágala, desconecta el USB y la corriente 10 s, enciéndela y luego conecta el USB; por eso el editor sigue en el canal por defecto." : (j.msg || "No se pudo leer la pedalera"), true); return false; }
     const t = [unb64(j.t1), unb64(j.t2)];
     if (t.some((x) => x.length !== 2048)) { if (!auto) lvMsg("La pedalera mandó una escena incompleta", true); return false; }
     const nom = t.map((x) => Tone.name(x).trim());
