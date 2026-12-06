@@ -167,3 +167,5 @@ body.lv-envia #live{border-color:#f0883e88}
 #lv-wmsg.bad{color:#ff8b8b;font-weight:600;font-size:12px}
 
 .lhead .lside{font-size:10px;color:var(--mut);margin:0 8px 0 4px;font-weight:400}
+
+#lv-off{margin:6px 10px;padding:8px 12px;border:1px solid #e6b45077;background:#e6b4501a;color:#e6b450;border-radius:8px;font-size:12px;line-height:1.5}

@@ -486,13 +486,31 @@ renderEdit(); status();
 // El auxiliar avisa si la pedalera está conectada y entrega el último respaldo .x3m de GearBox (una copia, no el estado en vivo).
 const BR = { url: "http://127.0.0.1:47321", state: "none", key: "", info: null, busy: false };
 const fmtFecha = (t) => new Date(t * 1000).toLocaleString("es-GT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+// La pedalera puede verse por PnP (BR.info.online) y aun así no poder usarse por USB (sin WinUSB, en suspensión, error 43…):
+// en ese caso el panel en vivo y «Enviar a la pedalera» no aparecen, así que se explica por qué y qué hacer.
+function pedalSinUsb() { const l = BR.info && BR.info.live; return BR.state === "on" && !!l && l.available !== false && !l.connected; }
+function pedalAviso() {
+  const e = String((BR.info && BR.info.live && BR.info.live.error) || "");
+  if (/not supported|unimplemented/i.test(e)) return ["Windows ve la pedalera pero no le dio acceso a My Xpedal (la interfaz USB no tiene el controlador WinUSB; pasa cuando Windows reinstala el controlador de Line 6 tras suspender o reenchufar).",
+    "Qué hacer: 1) cierra GearBox y el editor de Line 6; 2) apaga la pedalera, desenchúfala del USB y de la corriente, espera 10 s y enciéndela ANTES de conectar el USB; 3) si sigue igual, repite el paso de Zadig que hiciste la primera vez (POD X3 Live, interfaz 1 → WinUSB → Replace Driver) y reabre My Xpedal."];
+  if (/no veo la x3/i.test(e)) return ["El auxiliar no encuentra la pedalera con WinUSB.", "Revisa el cable USB (directo al equipo, sin hub), que la pedalera esté encendida y, si hace falta, repite el paso de Zadig."];
+  if (/timed? ?out|10060|110\b/i.test(e)) return ["La pedalera no responde por USB.", "Apágala y enciéndela, y vuelve a conectar el cable."];
+  return ["El auxiliar no puede usar la pedalera por USB" + (e ? " (" + e + ")" : "") + ".", "Apágala y enciéndela y reconecta el cable; si sigue, vuelve a abrir My Xpedal."];
+}
 function pedalChip() {
-  const c = $("pedal");
-  const txt = { none: "Pedalera: sin auxiliar", off: "Pedalera: desconectada", on: "Pedalera: EN LÍNEA" }[BR.state];
-  c.textContent = txt; c.className = "chip " + (BR.state === "on" ? "on" : BR.state === "off" ? "off" : "");
+  const c = $("pedal"), sin = pedalSinUsb();
+  const txt = { none: "Pedalera: sin auxiliar", off: "Pedalera: desconectada", on: sin ? "Pedalera: sin acceso USB" : "Pedalera: EN LÍNEA" }[BR.state];
+  c.textContent = txt; c.className = "chip " + (BR.state === "on" && !sin ? "on" : BR.state === "off" || sin ? "off" : "");
   c.title = BR.state === "none" ? "Abre el auxiliar de My Xpedal en tu computadora (bridge/xpedal_bridge.py) para detectar la pedalera"
+    : sin ? "Windows la ve, pero el auxiliar no puede usarla por USB: " + ((BR.info.live && BR.info.live.error) || "")
     : BR.state === "on" ? "La pedalera está conectada por USB" : "No se detecta la pedalera por USB";
   const b = $("b-ped"); b.hidden = !(BR.state === "on" && BR.info?.bundle);
+  const av = $("lv-off");
+  if (av) {
+    const m = sin ? pedalAviso() : null;
+    av.hidden = !m;
+    if (m) { av.textContent = ""; const a = document.createElement("b"); a.textContent = "⚠ Sin conexión en vivo con la pedalera. "; av.append(a, m[0] + " ", document.createElement("br"), m[1]); }
+  }
 }
 function cargarRespaldo(auto) {
   const bi = BR.info?.bundle; if (!bi || BR.busy) return Promise.resolve(false);
