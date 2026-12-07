@@ -15,7 +15,7 @@ import argparse, base64, collections, glob, json, os, platform, re, secrets, shu
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote
 
-VERSION = "1.9.8"
+VERSION = "1.9.9"
 PORT = 47321
 LINE6_VID = "0E41"
 LINE6_VID_INT, X3LIVE_PID_INT = 0x0E41, 0x414B
@@ -329,6 +329,7 @@ class Vivo:
         self.escena_seq = 0
         self.tone_sel = None                                  # v1.8: tone seleccionado en la pedalera (0 = Tone 1, 1 = Tone 2), si lo ha dicho
         self.reabrir, self.t_reabrir = False, 0.0
+        self.dg = {"in_paq": 0, "in_t": 0.0, "in_err": 0, "in_ult_err": "", "out_ok": 0, "out_err": 0, "conexiones": 0, "t_conexion": 0.0, "ult": collections.deque(maxlen=8)}   # v1.9.9: diagnóstico del enlace USB
         self.rlock = threading.Lock()                         # una lectura/consulta a la vez
         self.pend_guardar = None                              # v1.9: {"idx", "token", "t"} del último «preparar» (un solo uso)
         self.lecturas = 0
@@ -363,14 +364,17 @@ class Vivo:
                     if not self.saludado:                     # saludo de arranque del driver oficial (podhd.c), una vez
                         try:
                             dev.ctrl_transfer(0x40, 0x67, 0x11, 0, None, timeout=2000)
-                            dev.ctrl_transfer(0xC0, 0x67, 0x11, 0, 3, timeout=2000)
-                        except Exception:
-                            pass
+                            r = dev.ctrl_transfer(0xC0, 0x67, 0x11, 0, 3, timeout=2000)
+                            self.dg["saludo"] = "ok " + bytes(r).hex()
+                        except Exception as es:
+                            self.dg["saludo"] = "ERROR %s" % es
                         self.saludado = True
                     for t in tramas:                          # cada fragmento es una transferencia aparte (como GearBox)
                         try:
                             dev.write(EP_CTRL_OUT, t, timeout=500)
+                            self.dg["out_ok"] += 1
                         except Exception as e1:
+                            self.dg["out_err"] += 1
                             if not (getattr(e1, "errno", None) in (110, 10060) or "timeout" in str(e1).lower()):
                                 raise
                             try:                              # v1.9.6: tras una pausa/suspensión el endpoint puede quedar parado: se limpia y se reintenta ESE fragmento una vez
@@ -688,6 +692,7 @@ class Vivo:
                 usb.util.claim_interface(dev, 1)
                 self.dev, self.saludado, self.escritura = dev, False, False        # cada conexión nueva empieza con la escritura apagada
                 self.conectado, self.error = True, ""
+                self.dg["conexiones"] += 1; self.dg["t_conexion"] = time.time()
                 ens = Ensamblador()
                 self.reabrir = False
                 while not self.parar.is_set():
@@ -695,10 +700,13 @@ class Vivo:
                         raise OSError("la pedalera dejó de aceptar mensajes: se reabre la conexión USB")
                     try:
                         d = bytes(dev.read(EP_CTRL_IN, 64, timeout=30))     # paquete de 64 bytes (v1.8: ya no 512; el flujo lo arma el Ensamblador)
+                        self.dg["in_paq"] += 1; self.dg["in_t"] = time.time()
                         for m in ens.push(d):
+                            self.dg["ult"].append("%s %dB %s" % (time.strftime("%H:%M:%S"), len(m), bytes(m[:16]).hex()))
                             self._registrar(decodificar(m), m)
                     except Exception as e:
                         if not (getattr(e, "errno", None) in (110, 10060) or "timeout" in str(e).lower()):
+                            self.dg["in_err"] += 1; self.dg["in_ult_err"] = "%s %s" % (time.strftime("%H:%M:%S"), e)
                             raise
                     for m in ens.vaciar():
                         self._registrar(decodificar(m), m)
@@ -731,6 +739,15 @@ class Vivo:
             self._registrar({"k": "param", "objetivo": 0, "id": 37, "flotante": True,
                              "valor": round((-12 + 11 * (1 + math.sin(t * 0.3))) * 2) / 2})
             self.parar.wait(0.15)
+
+    def enlace_usb(self):
+        """v1.9.9: estado del enlace USB para saber qué pasa cuando la pedalera «deja de contestar»."""
+        d = dict(self.dg); u = list(d.pop("ult")); now = time.time()
+        d["in_hace_s"] = round(now - d["in_t"], 1) if d["in_t"] else None
+        d["conectado_hace_s"] = round(now - d["t_conexion"], 1) if d["t_conexion"] else None
+        d.pop("in_t", None); d.pop("t_conexion", None); d["ultimos_mensajes"] = u
+        d["hilo_vivo"] = bool(getattr(self, "hilo_t", None) and self.hilo_t.is_alive())
+        return d
 
     def instantanea(self, desde):
         with self.lock:
@@ -855,7 +872,7 @@ class Estado:
             b = {"name": os.path.basename(p), "mtime": int(st.st_mtime), "size": st.st_size}
         return {"app": "xpedal-bridge", "version": VERSION, "online": bool(devs), "devices": devs,
                 "bundle": b, "folder": self.carpeta,
-                "live": {"available": self.vivo.disponible, "connected": self.vivo.conectado, "error": self.vivo.error},
+                "live": {"available": self.vivo.disponible, "connected": self.vivo.conectado, "error": self.vivo.error, "diag": self.vivo.enlace_usb()},
                 "write": self.vivo.estado_escritura()}
 
 
@@ -1079,7 +1096,7 @@ def main():
     if a.simular:
         threading.Thread(target=est.vivo.simular, daemon=True).start()
     elif not a.sin_vivo:
-        threading.Thread(target=est.vivo.hilo, daemon=True).start()
+        est.vivo.hilo_t = threading.Thread(target=est.vivo.hilo, daemon=True); est.vivo.hilo_t.start()
     print(f"My Xpedal auxiliar {VERSION} — escuchando en {url}")
     if abrir:
         abrir_ventana(url)
