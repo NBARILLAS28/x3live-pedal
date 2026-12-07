@@ -1409,10 +1409,13 @@ async function escenaBuscarCanal(t, nom, pref, auto) {
 async function lvConsultaCanal() {
   try { const j = await lvPost("/sonda", { args: [8] }); const v = j && j.valores && j.valores[8]; return Number.isInteger(v) && v >= 0 && v < 128 ? v : null; } catch (e) { return null; }
 }
-// Sigue el canal de la pedalera preguntándoselo cada ~1,5 s: así el editor la sigue aunque no llegue ningún aviso espontáneo (tras encenderla, no manda ninguno).
+// Red de seguridad: pregunta el canal a la pedalera muy de vez en cuando (cada ~20 s). El seguimiento normal lo hace el AVISO de la pedalera al cambiar de canal.
+// Preguntar cada 1,5 s dejaba la X3 Live muda justo al cambiar de canal (medido 7-dic: aviso 0x23 y «Pipe error» a los 0,5 s de una pregunta), por eso no se
+// le manda NADA en los ~3 s siguientes a un aviso (LV.quietoHasta): está cargando el canal nuevo.
 function lvSeguirCanal() {
-  if (LV.rd || LV.escenaPend || Date.now() < (LV.canalAt || 0) || (LV.wr && (LV.q.size || LV.qBusy))) return;
-  LV.canalAt = Date.now() + ((LV.canalFallos || 0) >= 3 ? 6000 : 1500);
+  if (LV.rd || LV.escenaPend || Date.now() < (LV.canalAt || 0) || Date.now() < (LV.quietoHasta || 0) || (LV.wr && (LV.q.size || LV.qBusy))) return;
+  const ms = LV.canalMs || 20000;
+  LV.canalAt = Date.now() + ((LV.canalFallos || 0) >= 3 ? ms * 4 : ms);
   lvConsultaCanal().then((k) => {
     if (!Number.isInteger(k)) { LV.canalFallos = (LV.canalFallos || 0) + 1; return; }
     LV.canalFallos = 0;
@@ -1515,7 +1518,8 @@ function liveApply(j) {
       LV.pedalCh = canal.idx; LV.sinc[canal.idx] = false;
       if (S.bundle && canal.idx !== S.ch) selectCh(canal.idx, true);              // el editor la sigue al instante, aunque la lectura de la escena tarde o falle
     }
-    if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 700; }
+    LV.quietoHasta = Date.now() + 3000;                                            // la pedalera está cargando el canal: no se le pregunta ni se le lee nada todavía
+    if (!propio) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 3000; }
   }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
@@ -1527,7 +1531,7 @@ function liveApply(j) {
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
   const tn = (j.tones || []).slice(-1)[0] || "";
   if ((j.tones || []).length) LV.names = j.tones.slice(-2).map((x) => String(x).trim());
-  if (tn !== LV.tone) { LV.shadow = {}; LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; if (tn) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Date.now() + 500; } }
+  if (tn !== LV.tone) { LV.shadow = {}; LV.tone = tn; $("lv-tone").textContent = tn || "— (aparece al cambiar de tone)"; if (tn) { LV.escenaPend = true; LV.escenaN = 0; LV.escenaAt = Math.max(Date.now() + 500, LV.quietoHasta || 0); } }
   if (cambio) lvChain();
 }
 function pollVivo() {

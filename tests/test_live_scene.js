@@ -10,7 +10,7 @@ const dom=new JSDOM(html,{runScripts:"dangerously",pretendToBeVisual:true,url:"h
     const post=opt&&opt.method==="POST", body=post?JSON.parse(opt.body):null;
     const res=(o,st=200)=>Promise.resolve({ok:st<300,status:st,json:()=>Promise.resolve(o),arrayBuffer:()=>Promise.resolve(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length))});
     if(post){
-      if(/\/sonda$/.test(url)) return res({ok:true,valores:ctl.sonda||{}});
+      if(/\/sonda$/.test(url)){ ctl.sondaN=(ctl.sondaN||0)+1; return res({ok:true,valores:ctl.sonda||{}}); }
       if(/\/escritura$/.test(url)){ ctl.write=body.on; return res({ok:true,write:{activada:ctl.write}}); }
       if(/\/escena$/.test(url) && Number.isInteger(body.idx) && body.idx<128){            // lectura de un canal concreto (la pedalera lo contesta con SU contenido)
         ctl.lecIdx.push(body.idx); const c=ctl.canales&&ctl.canales[body.idx];
@@ -84,6 +84,7 @@ const b64=(a)=>Buffer.from(a).toString("base64");
   // la pedalera contesta su canal (consulta 0x21 arg 8): el editor lo usa sin leer canales a ciegas y la sigue cuando cambia de canal
   { E("LV.escenaPend=false"); for(let k=0;k<60&&E("LV.rd");k++) await wait(200);
     const par=(c)=>[b64(E("Array.from(S.bundle.recs["+2*c+"])")),b64(E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
+    E("LV.canalMs=1500");                                                         // en la prueba se pregunta rápido (en la app real, cada ~20 s)
     ctl.canales=null; E("selectCh(0)"); E("LV.pedalCh=null"); E("LV.canalVisto=null"); ctl.lecIdx.length=0; ctl.posts.length=0;
     const p12=par(12); ctl.escena={t1:p12[0],t2:p12[1],sel:0,idx:4294967295,seq:5}; ctl.sonda={8:12};
     await wait(4500);
@@ -93,6 +94,14 @@ const b64=(a)=>Buffer.from(a).toString("base64");
     await wait(7000);
     ok(E("S.ch")===14 && E("LV.pedalSel")===14,"la pedalera cambia de canal: el editor la sigue ("+E("S.ch")+")");
     ok(ctl.posts.every(p=>p.ruta!=="canal"&&p.ruta!=="knob"),"seguirla no manda nada a la pedalera: "+JSON.stringify(ctl.posts.map(p=>p.ruta)));
+    E("LV.canalMs=0"); ctl.sonda=null; ctl.escena=null; }
+  // por defecto NO se pregunta el canal cada pocos segundos (colgaba la pedalera al cambiar de canal): solo tras un aviso, y esperando a que cargue el canal
+  { for(let k=0;k<60&&E("LV.rd");k++) await wait(200);
+    ctl.sondaN=0; const p16=(c=>[b64(E("Array.from(S.bundle.recs["+2*c+"])")),b64(E("Array.from(S.bundle.recs["+(2*c+1)+"])"))])(16);
+    ctl.escena={t1:p16[0],t2:p16[1],sel:0,idx:4294967295,seq:7}; ctl.sonda={8:16}; E("LV.pedalCh=null"); E("LV.canalVisto=null"); E("LV.canalAt=0");
+    await wait(2500); ok(ctl.sondaN<=1,"sin avisos, no se le pregunta el canal cada pocos segundos ("+ctl.sondaN+")");
+    ctl.sondaN=0; E("LV.quietoHasta=Date.now()+3000"); E("LV.escenaPend=true"); E("LV.escenaN=0"); E("LV.escenaAt=Date.now()+3000");
+    await wait(1500); ok(ctl.sondaN===0 && E("LV.rd")===false,"tras un aviso no manda nada en los primeros segundos ("+ctl.sondaN+")");
     ctl.sonda=null; ctl.escena=null; }
   // sin respuesta de la pedalera: avisa y no toca nada
   ctl.escena=null; for(let k=0;k<60&&E("LV.rd");k++) await wait(200); const antes=E("JSON.stringify(Array.from(S.bundle.recs[0]))"); $("lv-rd").click(); await wait(3000);
