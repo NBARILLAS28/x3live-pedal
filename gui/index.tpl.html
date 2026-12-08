@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="__ICON__">
 <title>My Xpedal — editor para la POD X3 Live</title>
 <style>/*__CSS__*/</style>
 </head>
 <body>
 <header>
-  <div class="logo"><svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="12"/><path d="M9 19c2-7 4-7 5 0s3 7 4 0 2-4 5-2"/></svg><div>MY XPEDAL<small>POD X3 LIVE · EDITOR</small></div></div>
+  <div class="logo"><img src="__ICON__" width="34" height="34" alt="" style="border-radius:8px"><div>MY XPEDAL<small>POD X3 LIVE · EDITOR</small></div></div>
   <button id="b-open" class="pri">Abrir .x3m</button>
   <button id="b-save" disabled>Guardar copia .x3m</button>
   <button id="b-l6t" disabled>Importar .l6t al tone</button>
@@ -22,12 +23,18 @@
   <input type="file" id="f-l6t" accept=".l6t" hidden>
   <input type="file" id="f-lib" accept=".l6t" multiple hidden>
 </header>
+<div id="lv-off" hidden role="alert"></div>
 <div id="live" hidden aria-label="Pedalera en vivo (solo lectura)"></div>
 <main>
   <aside id="lib">
-    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button></div>
+    <div id="tabs"><button id="tab-b" class="on">Tones</button><button id="tab-l">Biblioteca .l6t <span id="lcount"></span></button><button id="tab-r">Recetas</button></div>
     <input id="q" type="search" placeholder="Buscar tone…" disabled>
     <div id="list"></div>
+    <div id="recp" hidden>
+      <div id="rdest"></div>
+      <div id="rlist"></div>
+      <div id="rmsg"></div>
+    </div>
     <div id="libp" hidden>
       <div class="lbar"><button id="l-add" class="pri">Agregar .l6t…</button><button id="l-cur" disabled title="Exporta el tone actual y lo guarda en la biblioteca">Guardar tone actual</button></div>
       <div id="ldest"></div>

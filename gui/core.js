@@ -10,6 +10,9 @@ const MISC_ID = { gate: 0, comp: 1, fxloop: 10 };
 const POS = {
   mod: { pre: [2, 4], post: [5, 3] }, delay: { pre: [2, 5], post: [5, 4] }, reverb: { pre: [2, 6], post: [5, 5] },
   vol: { pre: [2, 1], post: [5, 2] }, fxloop: { pre: [2, 12], post: [5, 9] },
+  // EXPERIMENTAL: en los 13 824 tones de 55 respaldos el Comp siempre está en (5,0); la posición "antes del amp" (2,7) es una SUPOSICIÓN
+  // (primer slot libre del grupo 2) y no se ha comprobado en la pedalera. No enviarla a la pedalera hasta confirmarla.
+  comp: { pre: [2, 7], post: [5, 0], exp: true },
 };
 
 const rdv = (rec) => new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
@@ -151,6 +154,41 @@ function chainOrder(rec) {                // bloques ordenados (grupo, slot) par
   const rank = { 2: 0, 3: 1, 5: 2 };
   return DATA.blocks.map((nm, n) => ({ n, nm, ...Blk.head(rec, n) }))
     .sort((a, b) => ((rank[a.group] ?? 9) - (rank[b.group] ?? 9)) || a.slot - b.slot || a.n - b.n);
+}
+// Mueve el bloque n al grupo `group` (2 = antes del amp, 3 = junto al amp/cab/EQ, 5 = después) en la posición `idx` (0 = el primero) entre los demás
+// bloques de ese grupo. El orden dentro de un grupo lo da el "slot". Los slots de cada grupo son siempre los de fábrica de sus bloques (SLOT0 / POS),
+// repartidos según el orden pedido; así el resultado solo depende del orden y volver al orden original deja el tone idéntico.
+// Un efecto metido en el grupo 3 (entre amp, cab y EQ) recibe slots extra 5, 6, 7… que NO existen en ningún tone de fábrica.
+// EXPERIMENTAL: no está comprobado que la pedalera respete un orden distinto del de fábrica.
+const SLOT0 = { gate: [2, 0], wah: [2, 2], stomp: [2, 3], comp: [5, 0], amp: [3, 0], cab: [3, 1], eq: [3, 4] };
+const slotDeFabrica = (nm, group) => {
+  const p = POS[nm] && group !== 3 ? POS[nm][group === 2 ? "pre" : "post"] : SLOT0[nm];
+  return p && p[0] === group ? p[1] : null;
+};
+const SLOT_EXTRA = 5;                       // primer slot que se usa para efectos dentro del grupo 3
+function reparteSlots(rec, g, lista) {
+  const fijos = lista.map((b) => slotDeFabrica(b.nm, g)), usados = new Set(fijos.filter((x) => x !== null));
+  let ex = SLOT_EXTRA;
+  const slots = lista.map((b, i) => { if (fijos[i] !== null) return fijos[i]; if (b.slot !== undefined && g !== 3 && !usados.has(b.slot)) { usados.add(b.slot); return b.slot; }
+    while (usados.has(ex)) ex++; usados.add(ex); return ex; }).sort((x, y) => x - y);
+  lista.forEach((b, i) => Blk.setPos(rec, b.n, g, slots[i]));
+}
+function moveBlock(rec, n, group, idx) {
+  const h = Blk.head(rec, n), nm = DATA.blocks[n];
+  if (group !== 2 && group !== 3 && group !== 5) throw new Error("grupo de cadena no válido");
+  if (h.group !== group && !POS[nm]) throw new Error(nm + " no puede cambiar de lado del amp");
+  if (h.group === 3 && group === 3 && !POS[nm]) throw new Error(nm + " no se mueve");
+  const antes = chainOrder(rec);
+  const destino = antes.filter((b) => b.group === group && b.n !== n);
+  destino.splice(Math.max(0, Math.min(idx, destino.length)), 0, { n, nm });
+  reparteSlots(rec, group, destino);
+  if (h.group !== group && (h.group === 2 || h.group === 3 || h.group === 5)) reparteSlots(rec, h.group, antes.filter((b) => b.group === h.group && b.n !== n));
+}
+// lo manda a su sitio de fábrica de esa zona (el de los botones «Antes/Después del amp»)
+function moveCanon(rec, n, group) {
+  const nm = DATA.blocks[n], s0 = slotDeFabrica(nm, group);
+  const otros = chainOrder(rec).filter((b) => b.group === group && b.n !== n);
+  moveBlock(rec, n, group, otros.filter((b) => (slotDeFabrica(b.nm, group) ?? b.slot) < s0).length);
 }
 const f32 = (x) => Math.fround(x);
 const delayMs = (v) => 20 + 1980 * v, modHz = (v) => 0.10 + 14.9 * v, eqDb = (v) => -12.8 + 25.4 * v;
@@ -307,4 +345,4 @@ function exportL6t(rec, date) {
 }
 
 if (typeof module !== "undefined") module.exports = { Bundle, Tone, Blk, L6Tone, exportL6t, DELAY_NOTES, syncDelayTime, modelName, knobNames, modelOptions, changeModel,
-  chainOrder, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
+  chainOrder, moveBlock, moveCanon, unitText, knobOrder, chIndex, chLabel, POS, SIZE, REC, HDR, NREC };
