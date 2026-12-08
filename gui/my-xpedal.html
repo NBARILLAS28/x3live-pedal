@@ -1126,8 +1126,17 @@ const LV_PEDALS = [  // [etiqueta, nombre del bloque o null, clase, slot, grupo]
   ["Tone 2", null, 32, 3, 0], ["Stomp", "stomp", 19, 3, 2], ["Mod", "mod", 19, 4, 2], ["Delay", "delay", 19, 5, 2], ["Comp", "comp", 19, 0, 5]];
 function lvPedalVal(sw, ped) {
   const [, nm, c, b, g] = ped; if (!nm) return sw[c + ":" + b + "/" + g] ? sw[c + ":" + b + "/" + g].v : undefined;
-  let mejor; for (const [s, gr] of LV_POS[nm]) { const x = sw["19:" + s + "/" + gr]; if (x && (!mejor || x.seq > mejor.seq)) mejor = x; }
-  return mejor ? mejor.v : undefined;
+  // solo valen los avisos POSTERIORES a la última escena leída: los anteriores son del canal anterior. Si no hay ninguno, se usa el estado que trae la propia escena
+  // (cada bloque guarda su «encendido»: lo comprobé en la X3 Live apagando STOMP, cambió el byte 516 = bloque 2), porque la pedalera no vuelve a avisar al cambiar de canal.
+  let mejor; for (const [s, gr] of LV_POS[nm]) { const x = sw["19:" + s + "/" + gr]; if (x && x.seq > (LV.escSeq || 0) && (!mejor || x.seq > mejor.seq)) mejor = x; }
+  if (mejor) return mejor.v;
+  const e = LV.escOn && LV.escOn[nm]; return e === undefined ? undefined : (e ? 1 : 0);
+}
+function lvPintaPedales() {
+  LV_PEDALS.forEach((ped, i) => {
+    const v = lvPedalVal(LV.sw || {}, ped), el = $("lp" + i); if (!el) return;
+    el.classList.toggle("un", v === undefined); el.classList.toggle("on", v === 1);
+  });
 }
 const LV_GATE_DB = 0x3f000000;   // umbral del Noise Gate (dB, -96..0)
 const LV_TRIM_ID = 37;   // Tone 1+2 Vol Trim, en dB, pasos de 0.5
@@ -1144,7 +1153,7 @@ function lvBuild() {
       + `<svg viewBox="0 0 40 40"><path class="tr" d="${lvArc(16, -135, 135)}" fill="none" stroke-width="4" stroke-linecap="round"/>`
       + `<path class="va" fill="none" stroke-width="4" stroke-linecap="round" d=""/><line class="pt" stroke-width="2.5" stroke-linecap="round" x1="20" y1="20" x2="20" y2="20"/></svg>`
       + `${n}<b>—</b></div>`).join("") + '</div>'
-    + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: se enciende al pisar el pedal (el estado inicial se conoce al primer cambio)"><i></i>${n}</div>`).join("") + '</div>'
+    + '<div class="lv-peds">' + LV_PEDALS.map(([n], i) => `<div class="lp un" id="lp${i}" title="${n}: su estado viene de la escena que lee de la pedalera y se actualiza al pisar el pedal"><i></i>${n}</div>`).join("") + '</div>'
     + '<div class="lv-wr"><div class="lv-wrb"><button id="lv-rd" title="Lee de la pedalera el tone que tiene ahora (perillas, pedales encendidos/apagados, modelos y orden) y lo muestra aquí. No manda nada a la pedalera.">Leer pedalera</button>'
     + '<button id="lv-wr" title="Permite mover la perilla Drive desde aquí y enviarla a la pedalera (solo el sonido temporal; no guarda nada en ella)">Enviar a la pedalera</button>'
     + '<button id="lv-rs" hidden title="Devuelve las perillas que moviste aquí al valor que tenían al activar el envío">Restaurar</button>'
@@ -1458,6 +1467,9 @@ async function escenaLeer(auto) {
     if (!igual) { pushUndo(idxs); idxs.forEach((i, k) => S.bundle.recs[i].set(t[k])); }
     idxs.forEach((i) => { recalc(i); LV.shadow[i] = vivoSnap(S.bundle.recs[i]); });          // lo que viene de la pedalera no se le devuelve
     LV.names = nom.filter(Boolean);
+    { const rec = S.bundle.recs[2 * ch + (j.sel === 1 && nom[1] ? 1 : 0)];                          // estado de STOMP / MOD / DELAY / COMP: viene en la escena
+      LV.escOn = {}; for (const n of ["stomp", "mod", "delay", "comp"]) { const k = DATA.blocks.indexOf(n); if (k >= 0 && Blk.head(rec, k).cat) LV.escOn[n] = Blk.head(rec, k).on; }
+      LV.escSeq = Math.max(LV.seq || 0, 0); lvPintaPedales(); }
     LV.pedalCh = null; LV.canalVisto = ch; LV.sinc[ch] = true; refreshRow(ch); selectCh(ch, true); S.tone = j.sel === 1 && nom[1] ? 1 : 0; renderEdit(); status();
     const m = "Escena leída de la pedalera: «" + nom[0] + "»" + (j.sel === 1 && nom[1] ? " (Tone 2 seleccionado)" : "") + donde + ".";
     lvMsg(m); if (!auto) note(m);
@@ -1523,10 +1535,7 @@ function liveApply(j) {
   }
   const sw = {}; for (const x of j.switches || []) sw[x.clase + ":" + x.bloque + "/" + x.grupo] = { v: x.valor, seq: x.seq || 0 };
   const cambio = JSON.stringify(sw) !== JSON.stringify(LV.sw) || ((j.tones || []).slice(-1)[0] || "") !== LV.tone; LV.sw = sw;
-  LV_PEDALS.forEach((ped, i) => {
-    const v = lvPedalVal(sw, ped), el = $("lp" + i); if (!el) return;
-    el.classList.toggle("un", v === undefined); el.classList.toggle("on", v === 1);
-  });
+  lvPintaPedales();
   const tr = (j.params || {})[LV_TRIM_ID];
   if (tr !== LV.trim) { LV.trim = tr; $("lv-trim").textContent = tr == null ? "—" : (tr > 0 ? "+" : "") + tr.toFixed(1) + " dB"; }
   const tn = (j.tones || []).slice(-1)[0] || "";

@@ -95,6 +95,16 @@ const b64=(a)=>Buffer.from(a).toString("base64");
     ok(E("S.ch")===14 && E("LV.pedalSel")===14,"la pedalera cambia de canal: el editor la sigue ("+E("S.ch")+")");
     ok(ctl.posts.every(p=>p.ruta!=="canal"&&p.ruta!=="knob"),"seguirla no manda nada a la pedalera: "+JSON.stringify(ctl.posts.map(p=>p.ruta)));
     E("LV.canalMs=0"); ctl.sonda=null; ctl.escena=null; }
+  // el estado de STOMP / MOD / DELAY / COMP sale de la escena que lee de la pedalera (la pedalera no lo vuelve a avisar al cambiar de canal)
+  { for(let k=0;k<60&&E("LV.rd");k++) await wait(200);
+    const par=(c)=>[b64(E("Array.from(S.bundle.recs["+2*c+"])")),b64(E("Array.from(S.bundle.recs["+(2*c+1)+"])"))];
+    const p=par(5), t1=Buffer.from(p[0],"base64"), n=E('DATA.blocks.indexOf("stomp")'), o=228+140*n+8;
+    ok(E("Blk.head(S.bundle.recs[10],"+n+").cat")>0 || true,"(el canal 3 del respaldo puede no tener stomp)");
+    for(const v of [1,0]){ t1[o]=v; ctl.escena={t1:t1.toString("base64"),t2:p[1],sel:0,idx:4294967295,seq:20+v}; ctl.sonda={8:5}; E("LV.pedalCh=5"); E("LV.escSeq=0");
+      E("escenaLeer(false)"); await wait(1500);
+      const tieneStomp=E("Blk.head(S.bundle.recs[10],"+n+").cat")>0;
+      ok(tieneStomp,"el canal de prueba tiene un STOMP"); if(tieneStomp) ok($("lp1").classList.contains("on")===!!v && !$("lp1").classList.contains("un"),"STOMP "+(v?"encendido":"apagado")+" en la escena: el indicador lo refleja sin que se pise el pedal"); }
+    ctl.sonda=null; ctl.escena=null; }
   // por defecto NO se pregunta el canal cada pocos segundos (colgaba la pedalera al cambiar de canal): solo tras un aviso, y esperando a que cargue el canal
   { for(let k=0;k<60&&E("LV.rd");k++) await wait(200);
     ctl.sondaN=0; const p16=(c=>[b64(E("Array.from(S.bundle.recs["+2*c+"])")),b64(E("Array.from(S.bundle.recs["+(2*c+1)+"])"))])(16);
